@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="it">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CyflexWave Studio — Visualizzatore &amp; Generatore Onde Lama Ø120 (SCM Cyflex F900)</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">F900</div>
+        <div>
+          <h1>CyflexWave Studio</h1>
+          <p class="subtitle">Simulatore fisico 3D &amp; Generatore Xilog (<code>T=101</code> Disco Ø120 × 3.2 mm)</p>
+        </div>
+      </div>
+
+      <div class="topbar-metrics" id="topbarMetrics">
+        <div class="metric-pill">
+          <span class="label">Area Utile</span>
+          <strong id="mArea">800 × 315 mm</strong>
+        </div>
+        <div class="metric-pill">
+          <span class="label">Passate / Fori</span>
+          <strong id="mPasses">0 / 0</strong>
+        </div>
+        <div class="metric-pill">
+          <span class="label">Taglio tot.</span>
+          <strong id="mLength">0 m</strong>
+        </div>
+        <div class="metric-pill">
+          <span class="label">Tempo stimato</span>
+          <strong id="mTime">0:00</strong>
+        </div>
+        <div class="metric-pill" id="mSafetyPill">
+          <span class="label">Sicurezza</span>
+          <strong id="mSafety">OK</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="hud-group" title="Unità di misura visiva (export Xilog resta sempre in mm)">
+          <button class="hud-btn active" id="btnUnitMm">mm</button>
+          <button class="hud-btn" id="btnUnitCm">cm</button>
+        </div>
+        <button class="btn btn-secondary" id="btnViewXxl" title="Anteprima codice Xilog (.xxl)">Codice .XXL</button>
+        <button class="btn btn-primary" id="btnExportPgm" title="Genera .XXL e compila .PGM con WinXiso">Esporta .PGM +
+          .XXL</button>
+      </div>
+    </header>
+
+    <!-- Main 2-column Workspace -->
+    <main class="workspace">
+      <!-- Left Studio Sidebar -->
+      <aside class="sidebar">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="waves">Onde</button>
+          <button class="tab" data-tab="curve">Curva 2D</button>
+          <button class="tab" data-tab="image">Immagine</button>
+          <button class="tab" data-tab="bores">Fori 5F</button>
+          <button class="tab" data-tab="machine">Macchina</button>
+        </div>
+
+        <div class="sidebar-scroll">
+          <!-- TAB 1: WAVES -->
+          <section class="tab-panel active" id="tab-waves">
+            <div class="card">
+              <div class="card-title">Preset Rapidi Falegnameria</div>
+              <div class="preset-grid">
+                <button class="preset-btn active" data-preset="boiserie">Onda Boiserie</button>
+                <button class="preset-btn" data-preset="dune">Dune Asimmetriche</button>
+                <button class="preset-btn" data-preset="dogato">Dogato Ritmico</button>
+                <button class="preset-btn" data-preset="kerf">Pannello Curvabile</button>
+                <button class="preset-btn" data-preset="led">Sede LED Doppia</button>
+                <button class="preset-btn" data-preset="wave3d">Onda 3D X+Y (G1)</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Lama Integrata (T=101) &amp; Pannello (<span class="unit-lbl">mm</span>)</div>
+              <label class="check-field mb-6">
+                <input type="checkbox" id="enableSaw" checked />
+                <span>Abilita Lavorazione Lama (Onde / Scanalature)</span>
+              </label>
+              <div class="grid-3">
+                <label class="field">
+                  <span>Lunghezza DX</span>
+                  <input type="number" id="dx" value="800" min="150" max="2500" step="1" />
+                </label>
+                <label class="field">
+                  <span>Altezza DY</span>
+                  <input type="number" id="dy" value="400" min="100" max="1200" step="1" />
+                </label>
+                <label class="field">
+                  <span>Spessore DZ</span>
+                  <input type="number" id="dz" value="20" min="6" max="60" step="0.5" />
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Geometria Onda &amp; Passate</div>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Profondità Min → Max (Z)</span>
+                  <strong id="lblDepthRange">1.5 – 9.0 mm</strong>
+                </div>
+                <div class="grid-2">
+                  <input type="range" id="zMin" min="0" max="11" step="0.5" value="1.5" />
+                  <input type="range" id="zMax" min="1" max="12" step="0.5" value="9.0" />
+                </div>
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Numero Onde su Y</span>
+                  <strong id="lblWavesY">2.5 cicli</strong>
+                </div>
+                <input type="range" id="wavesY" min="0.5" max="14" step="0.25" value="2.5" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Rotazione Onda (°)</span>
+                  <strong id="lblWaveAngle">0°</strong>
+                </div>
+                <input type="range" id="waveAngle" min="-90" max="90" step="1" value="0" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Asimmetria / Forma Cresta</span>
+                  <strong id="lblSkew">0.00</strong>
+                </div>
+                <input type="range" id="waveSkew" min="-0.8" max="0.8" step="0.05" value="0" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Passo Affiancamento (Step Y)</span>
+                  <strong id="lblStepY">1.5 mm</strong>
+                </div>
+                <input type="range" id="stepY" min="0.5" max="24" step="0.25" value="1.5" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Modulazione Onda lungo X (G1 3D)</span>
+                  <strong id="lblWavesX">0.0 cicli</strong>
+                </div>
+                <input type="range" id="wavesX" min="0" max="6" step="0.25" value="0" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Fase Onda su X tra righe</span>
+                  <strong id="lblPhaseShift">0°</strong>
+                </div>
+                <input type="range" id="phaseShift" min="0" max="180" step="5" value="0" />
+              </label>
+
+              <div class="grid-2 mt-8">
+                <label class="field">
+                  <span>Margine SX (X0)</span>
+                  <input type="number" id="marginLeft" value="0" min="0" max="300" step="1" />
+                </label>
+                <label class="field">
+                  <span>Margine DX</span>
+                  <input type="number" id="marginRight" value="0" min="0" max="300" step="1" />
+                </label>
+              </div>
+              <div class="grid-2 mt-6">
+                <label class="field">
+                  <span>Margine Inf. Y</span>
+                  <input type="number" id="marginBottom" value="15" min="0" max="250" step="1" />
+                </label>
+                <label class="field">
+                  <span>Margine Sup. Y</span>
+                  <input type="number" id="marginTop" value="15" min="0" max="250" step="1" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: CUSTOM 2D CURVE -->
+          <section class="tab-panel" id="tab-curve">
+            <div class="card">
+              <div class="card-title">Disegna Profilo Sezione Y → Z</div>
+              <p class="hint">Trascina i punti bianchi per modellare il profilo lungo Y. Doppio clic per
+                aggiungere/togliere un punto.</p>
+              <canvas id="curveCanvas" width="320" height="190"></canvas>
+              <div class="grid-2 mt-8">
+                <button class="btn btn-secondary btn-sm" id="btnCurveSmooth">Morbida (Spline)</button>
+                <button class="btn btn-secondary btn-sm" id="btnCurveReset">Reset Punti</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: IMAGE HEIGHTMAP & HALFTONE PORTRAIT -->
+          <section class="tab-panel" id="tab-image">
+            <div class="card">
+              <div class="card-title">Immagine → Ritratto Halftone (Proporzioni Reali)</div>
+              <p class="hint">L'immagine mantiene le proporzioni reali. Trascina direttamente sull'anteprima per centrarla sul legno!</p>
+              <label class="upload-box" id="uploadBox">
+                <input type="file" id="imgInput" accept="image/*" hidden />
+                <span>Clicca o carica una foto/ritratto</span>
+              </label>
+              <canvas id="imgPreviewCanvas" width="320" height="175" class="mt-8"></canvas>
+
+              <div class="grid-2 mt-8">
+                <button class="btn btn-primary btn-sm" id="btnApplyPortraitLed">Stile LED (luci)</button>
+                <button class="btn btn-secondary btn-sm" id="btnApplyPortraitDark">Stile Grafico Nero</button>
+              </div>
+              <div class="grid-2 mt-6">
+                <button class="btn btn-secondary btn-sm" id="btnLoadDemoPortrait">Ritratto Demo</button>
+                <button class="btn btn-secondary btn-sm" id="btnBigFramePreset">Quadro 100×70 cm</button>
+              </div>
+              <div class="mt-6">
+                <button class="btn btn-secondary btn-sm" id="btnResetPortraitPos" style="width:100%">Centra Foto</button>
+              </div>
+
+              <div class="grid-2 mt-8">
+                <label class="range-field">
+                  <div class="range-head">
+                    <span>Sposta X</span>
+                    <strong id="lblPortraitOffX">0 mm</strong>
+                  </div>
+                  <input type="range" id="portraitOffsetX" min="-300" max="300" step="5" value="0" />
+                </label>
+                <label class="range-field">
+                  <div class="range-head">
+                    <span>Sposta Y</span>
+                    <strong id="lblPortraitOffY">0 mm</strong>
+                  </div>
+                  <input type="range" id="portraitOffsetY" min="-200" max="200" step="5" value="0" />
+                </label>
+              </div>
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Scala Foto (%)</span>
+                  <strong id="lblPortraitScale">100%</strong>
+                </div>
+                <input type="range" id="portraitScale" min="35" max="180" step="5" value="100" />
+              </label>
+
+              <div class="grid-2 mt-6">
+                <label class="check-field">
+                  <input type="checkbox" id="imgInvert" />
+                  <span>Inverti chiaro/scuro</span>
+                </label>
+                <label class="check-field">
+                  <input type="checkbox" id="imgMirrorX" />
+                  <span>Specchia Oriz. (Retro)</span>
+                </label>
+              </div>
+              <label class="field mt-6">
+                <span>Sfocatura</span>
+                <input type="range" id="imgBlur" min="0" max="6" step="1" value="1" />
+              </label>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Punte &amp; Regole Ritratto Halftone</div>
+              <label class="field">
+                <span>Set Punte Suggerito (da def.tlg)</span>
+                <select id="portraitStrategy">
+                  <option value="passante_pl">Passante LED Pulito: Lancia Ø4.5 + Ø10 (N="L")</option>
+                  <option value="passante_multi">Passante 5 Grandezze: Ø4.5, 6, 8, 10, 14</option>
+                  <option value="conico_d10">Conico Cieco (Zero rotture): Lancia Ø10 Z var.</option>
+                </select>
+              </label>
+
+              <label class="range-field mt-8">
+                <div class="range-head">
+                  <span>Passo Retino Fori (<span class="unit-lbl">mm</span>)</span>
+                  <strong id="lblPortraitPitch">20 mm</strong>
+                </div>
+                <input type="range" id="portraitPitch" min="8" max="40" step="1" value="20" />
+              </label>
+
+              <label class="range-field">
+                <div class="range-head">
+                  <span>Cornice Piena Anti-Rottura (mm)</span>
+                  <strong id="lblPortraitFrame">45 mm</strong>
+                </div>
+                <input type="range" id="portraitFrame" min="25" max="120" step="5" value="45" />
+              </label>
+
+              <div class="grid-2">
+                <label class="range-field">
+                  <div class="range-head">
+                    <span>Contrasto</span>
+                    <strong id="lblPortraitContrast">1.30</strong>
+                  </div>
+                  <input type="range" id="portraitContrast" min="0.7" max="2.5" step="0.05" value="1.3" />
+                </label>
+                <label class="range-field">
+                  <div class="range-head">
+                    <span>Soglia Taglio</span>
+                    <strong id="lblPortraitThreshold">0.15</strong>
+                  </div>
+                  <input type="range" id="portraitThreshold" min="0.02" max="0.6" step="0.02" value="0.15" />
+                </label>
+              </div>
+
+              <label class="check-field mt-6">
+                <input type="checkbox" id="portraitStagger" checked />
+                <span>Retino sfalsato (nido d'ape)</span>
+              </label>
+
+              <div class="export-status mt-8" id="portraitHealth">Ponte min: — | File: 1 .PGM</div>
+            </div>
+          </section>
+
+          <!-- TAB 4: 5-FACE BORING -->
+          <section class="tab-panel" id="tab-bores">
+            <div class="card">
+              <div class="card-title">Forature Verticali Faccia Sup. (F=1)</div>
+              <p class="hint">Usa solo le punte reali del tuo magazzino <code>def.tlg</code>
+                (<code>Ø4.5, 6, 8, 10, 14, 35 mm</code>).</p>
+              <label class="field">
+                <span>Pattern Fori Superficie</span>
+                <select id="boreMode">
+                  <option value="none">Nessuno (Solo Lama)</option>
+                  <option value="portrait">Ritratto Halftone da Foto</option>
+                  <option value="halftone">Matrice Onda / Halftone 3D</option>
+                  <option value="passo32">Doppia Fila Passo 32mm (Ripiani)</option>
+                  <option value="cerniere">Sedi Cerniere Ø35 + Viti Ø4.5</option>
+                  <option value="barrot">Corona Circolare (Anello)</option>
+                </select>
+              </label>
+
+              <div class="grid-3 mt-8">
+                <label class="field">
+                  <span>Punta (mm)</span>
+                  <select id="boreDia">
+                    <option value="4.5">Ø 4.5</option>
+                    <option value="6">Ø 6.0</option>
+                    <option value="8" selected>Ø 8.0</option>
+                    <option value="10">Ø 10.0</option>
+                    <option value="14">Ø 14.0</option>
+                    <option value="35">Ø 35.0</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Prof. Z (mm)</span>
+                  <input type="number" id="boreDepth" value="14" min="2" max="40" step="0.5" />
+                </label>
+                <label class="field">
+                  <span>Passo (mm)</span>
+                  <input type="number" id="borePitch" value="32" min="16" max="200" step="2" />
+                </label>
+              </div>
+
+              <label class="check-field mt-8">
+                <input type="checkbox" id="boreModWave" checked />
+                <span>Modula diametro/profondità con Onda (Halftone)</span>
+              </label>
+              <label class="check-field mt-6">
+                <input type="checkbox" id="boreStagger" checked />
+                <span>Fori sfalsati a nido d'ape (Halftone)</span>
+              </label>
+              <label class="check-field mt-6">
+                <input type="checkbox" id="boreThrough" />
+                <span>Fori passanti (Z = DZ + 2 mm, passa luce)</span>
+              </label>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Spine Orizzontali sui 4 Bordi (Ø8 mm)</div>
+              <p class="hint">Mandrini orizzontali reali <code>Punta P D8 L55</code> al centro spessore
+                (<code>Z = DZ/2</code>, prof. <code>20 mm</code>).</p>
+              <div class="grid-2">
+                <label class="check-field">
+                  <input type="checkbox" id="edgeF2" />
+                  <span>Lato SX (F=2)</span>
+                </label>
+                <label class="check-field">
+                  <input type="checkbox" id="edgeF3" />
+                  <span>Lato DX (F=3)</span>
+                </label>
+                <label class="check-field">
+                  <input type="checkbox" id="edgeF4" />
+                  <span>Bordo Inf. (F=4)</span>
+                </label>
+                <label class="check-field">
+                  <input type="checkbox" id="edgeF5" />
+                  <span>Bordo Sup. (F=5)</span>
+                </label>
+              </div>
+              <label class="field mt-8">
+                <span>Passo Spine Bordo (mm)</span>
+                <input type="number" id="edgePitch" value="64" min="32" max="400" step="16" />
+              </label>
+            </div>
+          </section>
+
+          <!-- TAB 5: MACHINE & SAFETY -->
+          <section class="tab-panel" id="tab-machine">
+            <div class="card">
+              <div class="card-title">Dati Reali Cyflex F900 (T=101)</div>
+              <p class="hint">Corsa max Y testa: <strong>923 mm</strong> (<code>teste.cfg</code>) • Pinza: <strong>153 ×
+                  64 mm</strong> • Pianetti: <strong>80 mm</strong> • Scarico standard: <strong>1250 mm</strong>.</p>
+              <div class="grid-2">
+                <label class="field">
+                  <span>Diametro Lama (mm)</span>
+                  <input type="number" id="bladeDia" value="120" min="80" max="180" step="1" />
+                </label>
+                <label class="field">
+                  <span>Spessore Lama (mm)</span>
+                  <input type="number" id="bladeThick" value="3.2" min="1.5" max="8" step="0.1" />
+                </label>
+              </div>
+              <div class="grid-2 mt-6">
+                <label class="field">
+                  <span>Max Corona Utile (mm)</span>
+                  <input type="number" id="maxCorona" value="12" min="5" max="20" step="0.5" />
+                </label>
+                <label class="field">
+                  <span>Max Passata Z (mm)</span>
+                  <input type="number" id="maxStepZ" value="4.0" min="1" max="12" step="0.5" />
+                </label>
+              </div>
+              <div class="grid-2 mt-6">
+                <label class="field">
+                  <span>Avanzamento (m/min)</span>
+                  <input type="number" id="feedRate" value="1.5" min="0.5" max="8" step="0.5" />
+                </label>
+                <label class="field">
+                  <span>Zona Pinza Y (mm)</span>
+                  <input type="number" id="clampKeepoutY" value="65" min="0" max="200" step="5" />
+                </label>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Modalità Codice Xilog (.XXL)</div>
+              <label class="field">
+                <span>Strategia Post-Processor</span>
+                <select id="gcodeMode">
+                  <option value="CHANNELX">CHANNELX (Sicuro 100% — Z fissa per riga)</option>
+                  <option value="G1Z">G0/G1 Continuo 3D (Z variabile lungo X — Testare a vuoto)</option>
+                </select>
+              </label>
+              <label class="check-field mt-8">
+                <input type="checkbox" id="showClamp" checked />
+                <span>Mostra ingombro pinza (153 × 120 mm) in 3D</span>
+              </label>
+              <label class="check-field mt-6">
+                <input type="checkbox" id="bidirectional" checked />
+                <span>Taglio alternato avanti/indietro (risparmia rapidi)</span>
+              </label>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center & Right 3D Interactive Stage -->
+      <section class="stage-column">
+        <div class="viewport-wrap">
+          <canvas id="glCanvas"></canvas>
+
+          <!-- Top-Left Camera & Material Overlay -->
+          <div class="hud-top-left">
+            <div class="hud-group">
+              <button class="hud-btn active" data-cam="iso">3D Prospettiva</button>
+              <button class="hud-btn" data-cam="machine">Vista Piano Macchina</button>
+              <button class="hud-btn" data-cam="top">Alto (XY)</button>
+              <button class="hud-btn" data-cam="front">Fronte (X)</button>
+              <button class="hud-btn" data-cam="side">Sezione (Y)</button>
+            </div>
+            <div class="hud-group">
+              <button class="hud-btn active" data-mat="plywood">Multistrato</button>
+              <button class="hud-btn" data-mat="lightwood">Legno Chiaro</button>
+              <button class="hud-btn" data-mat="mdf">MDF</button>
+              <button class="hud-btn" data-mat="oak">Rovere</button>
+              <button class="hud-btn" data-mat="heat">Mappa Z</button>
+            </div>
+          </div>
+
+          <!-- Top-Right Grazing Light Control -->
+          <div class="hud-top-right">
+            <div class="light-box">
+              <span>Luce Radente</span>
+              <input type="range" id="lightAzimuth" min="0" max="360" value="35" title="Direzione luce" />
+              <input type="range" id="lightElev" min="8" max="80" value="26"
+                title="Altezza luce (bassa = ombre forti)" />
+            </div>
+            <div class="light-box">
+              <span>Aspetto Fori &amp; LED</span>
+              <select id="holeLookSelect" style="background:#12161c; color:#e6ebf2; border:1px solid #2c3543; border-radius:5px; padding:4px; font-size:11px;">
+                <option value="0">Naturale (Foro aperto)</option>
+                <option value="1">LED Retroilluminato</option>
+                <option value="2">Fori Scuri / Neri (Contrasto)</option>
+              </select>
+              <label class="check-field" style="margin-top:3px;">
+                <input type="checkbox" id="chkDarkRoom" />
+                <span>Stanza Buia</span>
+              </label>
+              <select id="ledColor" style="margin-top:2px; background:#12161c; color:#e6ebf2; border:1px solid #2c3543; border-radius:5px; padding:3px; font-size:11px;">
+                <option value="warm">LED Bianco Caldo 3000K</option>
+                <option value="neutral">LED Bianco Neutro 4500K</option>
+                <option value="amber">LED Ambra Caldo</option>
+                <option value="blue">LED Blu Ghiaccio</option>
+              </select>
+            </div>
+            <label class="hud-toggle">
+              <input type="checkbox" id="chkMachineArea" checked />
+              <span>Area Lavoro Cyflex</span>
+            </label>
+            <label class="hud-toggle">
+              <input type="checkbox" id="chkWire" />
+              <span>Reticolo passate</span>
+            </label>
+          </div>
+
+          <!-- Hover Readout -->
+          <div class="hud-bottom-left" id="hoverInfo">
+            Trascina per ruotare • Tasto dx / Shift per spostare • Rotellina per zoom
+          </div>
+
+          <!-- Playback Scrubber for Saw Blade Animation -->
+          <div class="hud-bottom-bar">
+            <button class="play-btn" id="btnPlayAnim" title="Simula percorso disco 120 mm">▶ Simula Disco</button>
+            <input type="range" id="animProgress" min="0" max="1000" value="1000" />
+            <span class="anim-label" id="animLabel">Finito (100%)</span>
+            <label class="hud-toggle compact">
+              <input type="checkbox" id="chkShowBlade" checked />
+              <span>Disco 3D</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Bottom Interactive Cross-Section Profile -->
+        <div class="section-strip">
+          <div class="section-head">
+            <strong>Sezione Reale Pannello (profilo tagliato dal disco Ø<span id="secBladeDia">120</span>)</strong>
+            <div class="section-controls">
+              <span>Taglio sezione lungo:</span>
+              <button class="mini-btn active" data-slice="y">Profilo Y (trasversale)</button>
+              <button class="mini-btn" data-slice="x">Profilo X (longitudinale)</button>
+              <span class="slice-pos">Posizione: <strong id="lblSlicePos">50%</strong></span>
+              <input type="range" id="slicePos" min="0" max="100" value="50" />
+            </div>
+          </div>
+          <canvas id="sectionCanvas" width="900" height="110"></canvas>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- XXL Preview / Export Modal -->
+  <div class="modal-backdrop" id="xxlModal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="modalTitle">Anteprima Codice Xilog (.XXL)</h2>
+        <button class="close-btn" id="btnCloseModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="export-status" id="exportStatus"></div>
+        <pre class="code-box" id="xxlCodeBox"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btnDownloadXxl">Scarica .XXL</button>
+        <button class="btn btn-primary" id="btnCopyXxl">Copia Codice</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/saw_sim.js"></script>
+  <script src="js/patterns.js"></script>
+  <script src="js/gl_viewer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,498 @@
+// CyflexWave Studio - Simulatore fisico completo per SCM Cyflex F900
+// Taglio progressivo reale da pannello piano + timeline lineare senza teletrasporto + forature 5 facce
+window.CyflexSim = (function () {
+  "use strict";
+
+  const MACHINE_SPEC = {
+    name: "SCM Cyflex F900",
+    maxYAxis: 923,
+    minYAxis: 0,
+    clampDimX: 153,
+    clampGripY: 64,
+    clampSafetyY: 120,
+    optMinDX: 575,
+    optMaxDX: 1000,
+    maxDischargeDX: 1250,
+    maxPanelDX: 2500,
+    optMinDY: 200,
+    slatWidthY: 80,
+    drillsF1: [4.5, 6, 8, 10, 14, 35],
+    drillsHorizontal: [8],
+    sawDia: 120,
+    sawThick: 3.2,
+    sawMaxCorona: 12,
+  };
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+
+  function simulatePanel(cfg, depthTargetFn, boresList = []) {
+    const dx = clamp(Number(cfg.dx) || 800, 100, MACHINE_SPEC.maxPanelDX);
+    const dy = clamp(Number(cfg.dy) || 400, 80, 1200);
+    const dz = clamp(Number(cfg.dz) || 20, 4, 60);
+
+    const bladeDia = clamp(Number(cfg.bladeDia) || MACHINE_SPEC.sawDia, 60, 200);
+    const R = bladeDia * 0.5;
+    const bladeThick = clamp(Number(cfg.bladeThick) || MACHINE_SPEC.sawThick, 1.0, 10.0);
+    const halfW = bladeThick * 0.5;
+    const maxCorona = clamp(Number(cfg.maxCorona) || MACHINE_SPEC.sawMaxCorona, 3, 25);
+    const maxStepZ = clamp(Number(cfg.maxStepZ) || 4.0, 0.5, maxCorona);
+    const feedRateMMin = clamp(Number(cfg.feedRate) || 1.5, 0.2, 12);
+    const feedMmSec = (feedRateMMin * 1000) / 60;
+    const rapidMmSec = 420; // ~25 m/min rapid travel for smooth playback
+    const stepY = clamp(Number(cfg.stepY) || 1.5, 0.5, 40.0);
+
+    const marginLeft = clamp(Number(cfg.marginLeft) || 0, 0, dx * 0.45);
+    const marginRight = clamp(Number(cfg.marginRight) || 0, 0, dx * 0.45);
+    const marginBottom = clamp(Number(cfg.marginBottom) || 0, 0, dy * 0.45);
+    const marginTop = clamp(Number(cfg.marginTop) || 0, 0, dy * 0.45);
+
+    const clampKeepoutY = Math.max(0, Number(cfg.clampKeepoutY) || 0);
+    const x0 = marginLeft;
+    const x1 = Math.max(x0 + 10, dx - marginRight);
+    const yStart = marginBottom + halfW;
+    const yEnd = Math.max(yStart, dy - marginTop - halfW);
+
+    const nx = 280;
+    const ny = 180;
+    const depthGrid = new Float32Array(nx * ny);
+    const cellDx = dx / (nx - 1);
+    const cellDy = dy / (ny - 1);
+
+    const gcodeMode = cfg.gcodeMode || "CHANNELX";
+    const bidirectional = Boolean(cfg.bidirectional);
+    const enableSaw = cfg.enableSaw !== false;
+
+    const passes = [];
+    const xSamplesPerPass = gcodeMode === "G1Z" ? 50 : 2;
+    let totalCutLengthMm = 0;
+    let totalPassesCount = 0;
+    let clampViolation = false;
+    let flangeViolation = false;
+    const axisYViolation = dy > MACHINE_SPEC.maxYAxis;
+    const longPanelNote = dx > MACHINE_SPEC.maxDischargeDX;
+    let maxDepthActual = 0;
+
+    function computeRowEnvelope(passPts) {
+      const rowEnv = new Float32Array(nx);
+      const maxReach = Math.sqrt(Math.max(0, 2 * R * maxCorona - maxCorona * maxCorona)) + cellDx;
+      if (gcodeMode === "CHANNELX") {
+        const z = passPts[0].z;
+        const ramp = Math.sqrt(Math.max(0, R * R - (R - z) * (R - z)));
+        const ixMin = Math.max(0, Math.floor((x0 - ramp) / cellDx));
+        const ixMax = Math.min(nx - 1, Math.ceil((x1 + ramp) / cellDx));
+        for (let ix = ixMin; ix <= ixMax; ix++) {
+          const xx = ix * cellDx;
+          let d = 0;
+          if (xx >= x0 && xx <= x1) d = z;
+          else {
+            const dist = xx < x0 ? x0 - xx : xx - x1;
+            if (dist < R) d = z - (R - Math.sqrt(R * R - dist * dist));
+          }
+          if (d > rowEnv[ix]) rowEnv[ix] = d;
+        }
+      } else {
+        const jxStart = Math.max(0, Math.ceil(x0 / cellDx));
+        const jxEnd = Math.min(nx - 1, Math.floor(x1 / cellDx));
+        const denseZ = new Float32Array(nx);
+        const segLen = (x1 - x0) / Math.max(1, passPts.length - 1);
+        for (let jx = jxStart; jx <= jxEnd; jx++) {
+          const xx = jx * cellDx;
+          const tSeg = clamp((xx - x0) / Math.max(1e-5, segLen), 0, passPts.length - 1);
+          const s0 = Math.min(passPts.length - 2, Math.floor(tSeg));
+          const fracS = tSeg - s0;
+          denseZ[jx] = passPts[s0].z + (passPts[s0 + 1].z - passPts[s0].z) * fracS;
+        }
+        const reachCols = Math.ceil(maxReach / cellDx);
+        const ixStart = Math.max(0, Math.floor((x0 - maxReach) / cellDx));
+        const ixEnd = Math.min(nx - 1, Math.ceil((x1 + maxReach) / cellDx));
+        for (let ix = ixStart; ix <= ixEnd; ix++) {
+          const xx = ix * cellDx;
+          const jFrom = Math.max(jxStart, ix - reachCols);
+          const jTo = Math.min(jxEnd, ix + reachCols);
+          let best = 0;
+          for (let jx = jFrom; jx <= jTo; jx++) {
+            const dist = Math.abs(xx - jx * cellDx);
+            if (dist >= R) continue;
+            const drop = R - Math.sqrt(R * R - dist * dist);
+            const cutD = denseZ[jx] - drop;
+            if (cutD > best) best = cutD;
+          }
+          rowEnv[ix] = best;
+        }
+      }
+      return rowEnv;
+    }
+
+    if (enableSaw) {
+      const rows = [];
+      for (let y = yStart; y <= yEnd + 1e-4; y += stepY) {
+        rows.push(Math.min(y, yEnd));
+      }
+      if (rows.length === 0) rows.push(dy * 0.5);
+
+      for (let r = 0; r < rows.length; r++) {
+        const y = rows[r];
+        if (clampKeepoutY > 0 && y - halfW < clampKeepoutY) {
+          clampViolation = true;
+        }
+
+        const rowPts = [];
+        let rowPeakZ = 0;
+        if (gcodeMode === "CHANNELX") {
+          let sum = 0;
+          const samples = 24;
+          for (let s = 0; s < samples; s++) {
+            const xx = x0 + ((x1 - x0) * s) / (samples - 1);
+            sum += clamp(depthTargetFn(xx, y, dx, dy), 0, dz - 0.5);
+          }
+          const zConst = sum / samples;
+          rowPeakZ = zConst;
+          rowPts.push({ x: x0, z: zConst }, { x: x1, z: zConst });
+        } else {
+          for (let s = 0; s < xSamplesPerPass; s++) {
+            const xx = x0 + ((x1 - x0) * s) / (xSamplesPerPass - 1);
+            const zz = clamp(depthTargetFn(xx, y, dx, dy), 0, dz - 0.5);
+            if (zz > rowPeakZ) rowPeakZ = zz;
+            rowPts.push({ x: xx, z: zz });
+          }
+        }
+
+        if (rowPeakZ <= 0.05) continue;
+        if (rowPeakZ > maxCorona + 0.01) flangeViolation = true;
+
+        const iyMin = Math.max(0, Math.floor((y - halfW) / cellDy));
+        const iyMax = Math.min(ny - 1, Math.ceil((y + halfW) / cellDy));
+
+        const fullEnv = computeRowEnvelope(rowPts);
+        const nZPasses = Math.max(1, Math.ceil(rowPeakZ / maxStepZ));
+        const reverse = bidirectional && r % 2 === 1;
+
+        for (let zp = 1; zp <= nZPasses; zp++) {
+          const frac = zp / nZPasses;
+          const passPts = rowPts.map((p) => ({
+            x: p.x,
+            z: Number((p.z * frac).toFixed(2)),
+          }));
+          const passEnv = zp === nZPasses
+            ? fullEnv
+            : fullEnv.map((v) => Math.max(0, v * frac));
+
+          passes.push({
+            rowIdx: r,
+            y: Number(y.toFixed(2)),
+            zLevel: Number((rowPeakZ * frac).toFixed(2)),
+            isFinalZ: zp === nZPasses,
+            points: reverse ? passPts.slice().reverse() : passPts,
+            x0,
+            x1,
+            reverse,
+            iyMin,
+            iyMax,
+            rowEnv: passEnv,
+          });
+          totalCutLengthMm += x1 - x0;
+          totalPassesCount++;
+        }
+
+        if (iyMax >= iyMin) {
+          for (let iy = iyMin; iy <= iyMax; iy++) {
+            const rowOff = iy * nx;
+            for (let ix = 0; ix < nx; ix++) {
+              const d = fullEnv[ix];
+              if (d > depthGrid[rowOff + ix]) {
+                depthGrid[rowOff + ix] = d;
+                if (d > maxDepthActual) maxDepthActual = d;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Validate vertical & horizontal bores (rendered razor-sharp via 1024px hole mask in WebGL2)
+    const validBores = [];
+    const f1Bores = [];
+    for (const b of boresList) {
+      if (b.x < 0 || b.x > dx || b.y < 0 || b.y > dy) continue;
+      validBores.push(b);
+      if (b.f === 1) {
+        f1Bores.push(b);
+        if (clampKeepoutY > 0 && b.y - b.d * 0.5 < clampKeepoutY) {
+          clampViolation = true;
+        }
+      }
+    }
+
+    // Build continuous linear-motion timeline (no teleporting!)
+    const timeline = [];
+    let curT = 0;
+    let curX = 0;
+    let curY = yStart;
+    let curZ = -22; // parked above board
+
+    function addSeg(type, xA, yA, zA, xB, yB, zB, speed, passIdx, boreIdx) {
+      const dist = Math.hypot(xB - xA, yB - yA, zB - zA);
+      const dur = Math.max(0.03, dist / Math.max(10, speed));
+      const seg = {
+        type,
+        x0: xA, y0: yA, z0: zA,
+        x1: xB, y1: yB, z1: zB,
+        t0: curT,
+        t1: curT + dur,
+        passIdx,
+        boreIdx,
+      };
+      timeline.push(seg);
+      curT += dur;
+      curX = xB;
+      curY = yB;
+      curZ = zB;
+    }
+
+    for (let pi = 0; pi < passes.length; pi++) {
+      const p = passes[pi];
+      const pts = p.points;
+      const sx = pts[0].x;
+      const sz = pts[0].z;
+      const ex = pts[pts.length - 1].x;
+      const ez = pts[pts.length - 1].z;
+
+      // Rapid over to pass start (above panel)
+      addSeg("rapid", curX, curY, -18, sx, p.y, -18, rapidMmSec, pi - 1, -1);
+      // Plunge down into wood
+      addSeg("plunge", sx, p.y, -18, sx, p.y, sz, 95, pi - 1, -1);
+      // Linear G1 cut segments along X
+      for (let k = 0; k < pts.length - 1; k++) {
+        addSeg("cut", pts[k].x, p.y, pts[k].z, pts[k + 1].x, p.y, pts[k + 1].z, feedMmSec, pi, -1);
+      }
+      // Retract above panel
+      addSeg("retract", ex, p.y, ez, ex, p.y, -18, 140, pi, -1);
+    }
+
+    for (let bi = 0; bi < f1Bores.length; bi++) {
+      const b = f1Bores[bi];
+      addSeg("rapid", curX, curY, -18, b.x, b.y, -18, rapidMmSec, passes.length - 1, bi - 1);
+      addSeg("bore", b.x, b.y, -18, b.x, b.y, b.z, 90, passes.length - 1, bi);
+      addSeg("retract", b.x, b.y, b.z, b.x, b.y, -18, 160, passes.length - 1, bi);
+    }
+
+    const totalTimelineSec = Math.max(0.01, curT);
+
+    // Calcola ponte minimo tra fori F=1 adiacenti
+    let minBridgeMm = Infinity;
+    if (f1Bores.length >= 2 && f1Bores.length <= 2500) {
+      for (let i = 0; i < f1Bores.length; i++) {
+        const a = f1Bores[i];
+        const ra = a.d * 0.5;
+        for (let j = i + 1; j < f1Bores.length; j++) {
+          const c = f1Bores[j];
+          if (Math.abs(c.y - a.y) > 80) continue;
+          const dist = Math.hypot(c.x - a.x, c.y - a.y);
+          const gap = dist - (ra + c.d * 0.5);
+          if (gap < minBridgeMm) minBridgeMm = gap;
+        }
+      }
+    }
+    const fragileBridge = Number.isFinite(minBridgeMm) && minBridgeMm < 5.0;
+
+    const cutSeconds = (totalCutLengthMm / 1000 / feedRateMMin) * 60;
+    const rapidSeconds = totalPassesCount * 1.35 + validBores.length * 0.8;
+    const estimatedSeconds = Math.round(cutSeconds + rapidSeconds);
+
+    if (maxDepthActual > maxCorona + 0.15) {
+      flangeViolation = true;
+    }
+
+    const usableYMin = Math.max(marginBottom, clampKeepoutY);
+    const usableYMax = Math.min(dy - marginTop, MACHINE_SPEC.maxYAxis);
+    const workAreaWidth = Math.max(0, x1 - x0);
+    const workAreaHeight = Math.max(0, usableYMax - usableYMin);
+
+    const xxlLines = [
+      `H DX=${dx.toFixed(2)} DY=${dy.toFixed(2)} DZ=${dz.toFixed(2)} -B C=0 V70 T=1073741824 R=1 *MM /"def.tlg"`,
+      `; Generato da CyflexWave Studio - SCM Cyflex F900`,
+      `; Lama T=101: ${totalPassesCount} passate (${(totalCutLengthMm / 1000).toFixed(2)} m) | Fori F1..F5: ${validBores.length}`,
+    ];
+
+    if (enableSaw && passes.length > 0) {
+      if (gcodeMode === "CHANNELX") {
+        for (const p of passes) {
+          const startX = p.reverse ? p.x1 : p.x0;
+          const endX = p.reverse ? p.x0 : p.x1;
+          xxlLines.push(
+            `CHANNELX X=${startX.toFixed(2)} Y=${p.y.toFixed(2)} Z=${p.zLevel.toFixed(2)} T=101 s=${endX.toFixed(2)} V=${feedRateMMin.toFixed(1)}`
+          );
+        }
+      } else {
+        for (let idx = 0; idx < passes.length; idx++) {
+          const p = passes[idx];
+          const pts = p.points;
+          const first = pts[0];
+          xxlLines.push(
+            `G0 X=${first.x.toFixed(2)} Y=${p.y.toFixed(2)} Z=${first.z.toFixed(2)} T=101 V=${feedRateMMin.toFixed(1)}`
+          );
+          for (let k = 1; k < pts.length; k++) {
+            xxlLines.push(
+              `G1 X=${pts[k].x.toFixed(2)} Y=${p.y.toFixed(2)} Z=${pts[k].z.toFixed(2)}`
+            );
+          }
+        }
+      }
+    }
+
+    for (const b of validBores) {
+      const tip = b.tip || "P";
+      if (b.f === 1) {
+        xxlLines.push(
+          `XB X=${b.x.toFixed(2)} Y=${b.y.toFixed(2)} Z=${b.z.toFixed(2)} D=${b.d} N="${tip}" F=1`
+        );
+      } else if (b.f === 2 || b.f === 3) {
+        xxlLines.push(
+          `XB X=${b.zThickness.toFixed(2)} Y=${b.y.toFixed(2)} Z=${b.depth.toFixed(2)} D=${b.d} N="${tip}" F=${b.f}`
+        );
+      } else {
+        xxlLines.push(
+          `XB X=${b.x.toFixed(2)} Y=${b.zThickness.toFixed(2)} Z=${b.depth.toFixed(2)} D=${b.d} N="${tip}" F=${b.f}`
+        );
+      }
+    }
+
+    const xxlText = xxlLines.join("\r\n") + "\r\n";
+    const bodyLinesCount = Math.max(0, xxlLines.length - 3);
+    const pgmParts = Math.max(1, Math.ceil(bodyLinesCount / 550));
+
+    return {
+      dx,
+      dy,
+      dz,
+      nx,
+      ny,
+      cellDx,
+      cellDy,
+      bladeDia,
+      bladeThick,
+      maxCorona,
+      clampKeepoutY,
+      usableYMin,
+      usableYMax,
+      x0,
+      x1,
+      workAreaWidth,
+      workAreaHeight,
+      depthGrid,
+      passes,
+      bores: validBores,
+      f1Bores,
+      timeline,
+      totalTimelineSec,
+      totalPassesCount,
+      totalCutLengthM: totalCutLengthMm / 1000,
+      estimatedSeconds,
+      maxDepthActual,
+      minBridgeMm: Number.isFinite(minBridgeMm) ? minBridgeMm : null,
+      fragileBridge,
+      pgmParts,
+      clampViolation,
+      flangeViolation,
+      axisYViolation,
+      longPanelNote,
+      xxlText,
+    };
+  }
+
+  /**
+   * Restituisce posizione lineare continua della testa (x, y, z) al tempo normalizzato u (0..1)
+   * e riempie outGrid con il materiale EFFETTIVAMENTE gia' asportato dal pannello nuovo piano fino a quel momento.
+   */
+  function sampleSimulationAt(sim, u, outGrid) {
+    u = clamp(u, 0, 1);
+    const { nx, ny, dx, dz, cellDx, bladeDia, passes, f1Bores, timeline, totalTimelineSec } = sim;
+    const R = bladeDia * 0.5;
+
+    if (u >= 0.9999 || timeline.length === 0) {
+      outGrid.set(sim.depthGrid);
+      const lastP = passes[passes.length - 1];
+      return {
+        x: lastP ? lastP.points[lastP.points.length - 1].x : dx * 0.5,
+        y: lastP ? lastP.y : sim.dy * 0.5,
+        z: -22,
+        passIdx: passes.length,
+        boreIdx: f1Bores.length,
+        type: "done",
+      };
+    }
+
+    const tTarget = u * totalTimelineSec;
+    // Binary search active segment
+    let lo = 0, hi = timeline.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (timeline[mid].t1 < tTarget) lo = mid + 1;
+      else hi = mid;
+    }
+    const seg = timeline[lo];
+    const alpha = clamp((tTarget - seg.t0) / Math.max(1e-5, seg.t1 - seg.t0), 0, 1);
+    const bx = seg.x0 + (seg.x1 - seg.x0) * alpha;
+    const by = seg.y0 + (seg.y1 - seg.y0) * alpha;
+    const bz = seg.z0 + (seg.z1 - seg.z0) * alpha;
+
+    // Start from brand-new flat uncut board!
+    outGrid.fill(0);
+
+    // 1. Apply all completed saw passes
+    const fullPassCount = seg.type === "cut" ? seg.passIdx : seg.passIdx + 1;
+    for (let pi = 0; pi < fullPassCount && pi < passes.length; pi++) {
+      const p = passes[pi];
+      if (p.iyMax < p.iyMin) continue;
+      for (let iy = p.iyMin; iy <= p.iyMax; iy++) {
+        const off = iy * nx;
+        for (let ix = 0; ix < nx; ix++) {
+          const d = p.rowEnv[ix];
+          if (d > outGrid[off + ix]) outGrid[off + ix] = d;
+        }
+      }
+    }
+
+    // 2. Apply partial active cut right up to the live spinning blade position bx!
+    if (seg.type === "cut" && seg.passIdx >= 0 && seg.passIdx < passes.length) {
+      const p = passes[seg.passIdx];
+      if (p.iyMax >= p.iyMin) {
+        const reach = Math.sqrt(Math.max(0, R * R - Math.max(0, R - Math.max(0, bz)) ** 2));
+        for (let iy = p.iyMin; iy <= p.iyMax; iy++) {
+          const off = iy * nx;
+          for (let ix = 0; ix < nx; ix++) {
+            const xx = ix * cellDx;
+            const behind = p.reverse ? xx >= bx : xx <= bx;
+            let d = 0;
+            if (behind) {
+              d = p.rowEnv[ix];
+            } else {
+              const distFront = Math.abs(xx - bx);
+              if (distFront < reach && bz > 0) {
+                const arcD = bz - (R - Math.sqrt(R * R - distFront * distFront));
+                if (arcD > 0) d = Math.min(p.rowEnv[ix], arcD);
+              }
+            }
+            if (d > outGrid[off + ix]) outGrid[off + ix] = d;
+          }
+        }
+      }
+    }
+
+    // Returns doneBores count for the 1024px progressive hole renderer
+    const doneBores = seg.type === "bore" ? (alpha > 0.7 ? seg.boreIdx + 1 : seg.boreIdx) : seg.boreIdx + 1;
+
+    return {
+      x: bx,
+      y: by,
+      z: bz,
+      passIdx: Math.max(0, seg.passIdx + 1),
+      boreIdx: Math.max(0, doneBores),
+      type: seg.type,
+    };
+  }
+
+  return { MACHINE_SPEC, simulatePanel, sampleSimulationAt, clamp };
+})();
