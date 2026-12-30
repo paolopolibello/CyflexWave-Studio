@@ -80,6 +80,7 @@ window.CyflexSim = (function () {
     }
 
     const gcodeMode = cfg.gcodeMode || "LONG";
+    const gougePct = Math.max(0, Number(cfg.gougePct) || 0);
     const exportMirrorMode = cfg.exportMirrorMode || "norm";
     const flipX = exportMirrorMode === "mirror_x" || exportMirrorMode === "mirror_xy";
     const flipY = exportMirrorMode === "mirror_y" || exportMirrorMode === "mirror_xy";
@@ -119,7 +120,7 @@ window.CyflexSim = (function () {
     const cellDy = dy / (ny - 1);
 
     const passes = [];
-    const xSamplesPerPass = gcodeMode === "G1Z" ? 50 : 2;
+    const xSamplesPerPass = gcodeMode === "G1Z" ? (gougePct > 0 ? 72 : 50) : 2;
     let totalCutLengthMm = 0;
     let totalPassesCount = 0;
     let clampViolation = false;
@@ -235,8 +236,9 @@ window.CyflexSim = (function () {
 
       // 2) Filtro anti-cresta sottile (< 5 mm) tramite apertura morfologica su h(y)=dz-z
       //    Elimina SOLO picchi stretti e fragili lasciando intatti i gradini netti dei bordi larghi!
+      //    (Se l'utente attiva la texture procedurale "sgorbiato", preserva le micro-creste volute!)
       const safePeaks = new Float32Array(rawPeaks);
-      if (autoSafe && rows.length >= 3 && gcodeMode !== "G1Z") {
+      if (autoSafe && gougePct <= 0.5 && rows.length >= 3 && gcodeMode !== "G1Z") {
         const nR = rows.length;
         const halfK = Math.max(1, Math.round(2.5 / stepY));
         const hArr = new Float32Array(nR);
@@ -266,6 +268,8 @@ window.CyflexSim = (function () {
         if (crestFixedRows > 0) {
           autoFixes.push(`${crestFixedRows} righe di cresta fragile (<5 mm) smussate`);
         }
+      } else if (gougePct > 0.5) {
+        autoFixes.push(`Texture sgorbiata (${Math.round(gougePct)}%): micro-creste preservate (evita truciolare fragile)`);
       }
 
       // 3) Generazione passate con Sgrosso Intelligente (niente 3 passate inutili su righe sovrapposte!)

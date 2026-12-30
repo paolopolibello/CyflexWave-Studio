@@ -126,6 +126,8 @@ window.CyflexPatterns = (function () {
       zMin: 0.0,
       zMax: 10.5,
       surfaceCutMm: 4.5,
+      gougePct: 0,
+      gougeMode: "flute",
       wavesY: 3.0,
       waveAngle: 0,
       waveSkew: 0.2,
@@ -138,7 +140,105 @@ window.CyflexPatterns = (function () {
       marginTop: 15,
       gcodeMode: "LONG",
     },
+    sgorbiato_long: {
+      name: "Sgorbiato Rigato (LONG)",
+      dx: 800,
+      dy: 480,
+      dz: 20,
+      zMin: 1.0,
+      zMax: 5.5,
+      surfaceCutMm: 0,
+      gougePct: 75,
+      gougeMode: "flute",
+      wavesY: 2.0,
+      waveAngle: 0,
+      waveSkew: 0.15,
+      stepY: 4.5,
+      wavesX: 0.0,
+      phaseShift: 0,
+      marginLeft: 0,
+      marginRight: 0,
+      marginBottom: 125,
+      marginTop: 15,
+      gcodeMode: "LONG",
+    },
+    sgorbiato_3d: {
+      name: "Sgorbiato a Mano (3D G1Z)",
+      dx: 800,
+      dy: 480,
+      dz: 20,
+      zMin: 0.0,
+      zMax: 4.8,
+      surfaceCutMm: 0,
+      gougePct: 100,
+      gougeMode: "chisel",
+      wavesY: 1.5,
+      waveAngle: 0,
+      waveSkew: 0.0,
+      stepY: 5.0,
+      wavesX: 0.0,
+      phaseShift: 0,
+      marginLeft: 0,
+      marginRight: 0,
+      marginBottom: 125,
+      marginTop: 15,
+      gcodeMode: "G1Z",
+    },
   };
+
+  function hash1D(n, seed) {
+    let x = Math.imul((n | 0) ^ (seed | 0), 0x45d9f3b);
+    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+    x = x ^ (x >>> 16);
+    return (x >>> 0) / 4294967296;
+  }
+
+  function hash2D(ix, iy, seed) {
+    let x = Math.imul((ix | 0) * 374761393 + (iy | 0) * 668265263 + (seed | 0) * 1442695041, 0x27d4eb2d);
+    x = x ^ (x >>> 15);
+    return (x >>> 0) / 4294967296;
+  }
+
+  /**
+   * Decoratore procedurale "sgorbiato":
+   *  - "flute"  : variazioni organiche di profondita' tra righe Y (100% nativo LONG!)
+   *  - "chisel" : colpi curvi a cucchiaio sfalsati su X e Y (modalita' 3D G1Z, usa curva naturale disco Ø120!)
+   */
+  function applyGougeTexture(baseFn, cfg) {
+    const pct = Math.max(0, Math.min(100, Number(cfg.gougePct) || 0));
+    if (pct <= 0.5) return baseFn;
+    const strength = pct / 100;
+    const mode = cfg.gougeMode || "flute";
+    const seed = Number(cfg.gougeSeed) || 1337;
+    const stepY = Math.max(1.5, Number(cfg.stepY) || 4.0);
+    const amp = Math.max(1.5, Math.min(5.0, (Math.max(Number(cfg.zMax) || 5, 3) * 0.55) * strength + 0.8 * strength));
+
+    return (x, y, dx, dy) => {
+      const zBase = baseFn(x, y, dx, dy);
+      if (mode === "flute") {
+        // Sgorbiato rigato lungo Y: creste irregolari + onde fini organiche
+        const rowBucket = Math.floor(y / stepY);
+        const rndRow = hash1D(rowBucket, seed) * 2 - 1;
+        const slowWave = Math.sin(y * 0.14 + seed * 0.1) * 0.5 + Math.cos(y * 0.37 - seed * 0.3) * 0.5;
+        const delta = (rndRow * 0.65 + slowWave * 0.35) * amp;
+        return Math.max(0, zBase + delta * 0.9);
+      }
+      // "chisel": veri colpi di sgorbia / scaglie curve sfalsate lungo X e Y
+      const laneH = Math.max(6.0, stepY * 1.6);
+      const lane = Math.floor(y / laneH);
+      const cellW = 78; // lunghezza naturale ~78 mm per colpo disco Ø120
+      const staggerX = (hash1D(lane, seed + 17) * 0.8 + (lane & 1) * 0.5) * cellW;
+      const sx = x + staggerX;
+      const cxIdx = Math.floor(sx / cellW);
+      const localU = (sx - (cxIdx + 0.5) * cellW) / (cellW * 0.5); // -1..+1
+      const localV = (y - (lane + 0.5) * laneH) / (laneH * 0.5); // -1..+1
+      const jitterD = 0.45 + 0.55 * hash2D(cxIdx, lane, seed + 91);
+      const scoop = Math.max(0, 1 - localU * localU * 1.12) * Math.max(0, 1 - localV * localV * 0.45);
+      const zScoop = amp * 1.35 * jitterD * scoop;
+      // Quando la base e' piatta/bassa fa veri colpi isolati; altrimenti li somma all'onda!
+      return Math.max(0, zBase * (1 - 0.55 * strength) + zScoop);
+    };
+  }
 
   function createWaveFunction(cfg) {
     const zMin = Number(cfg.zMin) || 0;
@@ -639,5 +739,5 @@ window.CyflexPatterns = (function () {
     };
   }
 
-  return { PRESETS, createWaveFunction, generateDemoPortrait, generateBores, createCurveEditor };
+  return { PRESETS, createWaveFunction, applyGougeTexture, generateDemoPortrait, generateBores, createCurveEditor };
 })();

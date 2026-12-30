@@ -14,6 +14,7 @@
   let animPlaying = false;
   let animRafId = null;
   let lastFrameMs = 0;
+  let gougeSeed = 1337;
 
   // Campi di lunghezza da convertire automaticamente tra mm e cm
   const LENGTH_INPUTS = [
@@ -103,6 +104,9 @@
       zMin: readMm("zMin", 1.5),
       zMax: readMm("zMax", 9.0),
       surfaceCutMm: readMm("surfaceCutMm", 0),
+      gougePct: $("gougePct") ? Number($("gougePct").value) || 0 : 0,
+      gougeMode: $("gougeMode") ? $("gougeMode").value : "flute",
+      gougeSeed,
       wavesY: Number($("wavesY").value),
       waveAngle: Number($("waveAngle").value) || 0,
       waveSkew: Number($("waveSkew").value),
@@ -160,6 +164,9 @@
     if ($("lblSurfaceCut")) {
       $("lblSurfaceCut").textContent = cutVal > 0.01 ? `${fmtLen(cutVal)} (lascia piano!)` : `0 ${currentUnit} (Off)`;
     }
+    if ($("lblGougePct")) {
+      $("lblGougePct").textContent = `${cfg.gougePct || 0}%`;
+    }
     $("lblWavesY").textContent = `${cfg.wavesY.toFixed(2)} cicli`;
     $("lblWaveAngle").textContent = `${cfg.waveAngle.toFixed(0)}°`;
     $("lblSkew").textContent = cfg.waveSkew.toFixed(2);
@@ -185,9 +192,12 @@
     const zHi = Math.max(cfg.zMin, cfg.zMax);
     const cut = Math.max(0, Number(cfg.surfaceCutMm) || 0);
     const wrapSurfaceCut = (fn) => {
-      if (cut <= 0.01 || cfg.customMode === "led") return fn;
+      const decorated = (cfg.gougePct || 0) > 0.5 && cfg.customMode !== "led"
+        ? CyflexPatterns.applyGougeTexture(fn, cfg)
+        : fn;
+      if (cut <= 0.01 || cfg.customMode === "led") return decorated;
       return (x, y, dx, dy) => {
-        const z = fn(x, y, dx, dy);
+        const z = decorated(x, y, dx, dy);
         return z <= cut ? 0 : z - cut;
       };
     };
@@ -603,6 +613,8 @@
     writeMm("zMin", p.zMin);
     writeMm("zMax", p.zMax);
     if ($("surfaceCutMm")) writeMm("surfaceCutMm", p.surfaceCutMm || 0);
+    if ($("gougePct")) $("gougePct").value = String(p.gougePct || 0);
+    if ($("gougeMode")) $("gougeMode").value = p.gougeMode || "flute";
     $("wavesY").value = p.wavesY;
     $("waveAngle").value = p.waveAngle || 0;
     $("waveSkew").value = p.waveSkew;
@@ -641,17 +653,27 @@
   function syncAutoMode() {
     const wx = Number($("wavesX").value) || 0;
     const ang = Number($("waveAngle").value) || 0;
-    if ((wx > 0 || Math.abs(ang) > 0.1) && $("gcodeMode").value === "LONG") {
+    const gPct = $("gougePct") ? Number($("gougePct").value) || 0 : 0;
+    const gChisel = gPct > 0.5 && $("gougeMode") && $("gougeMode").value === "chisel";
+    if ((wx > 0 || Math.abs(ang) > 0.1 || gChisel) && $("gcodeMode").value === "LONG") {
       $("gcodeMode").value = "G1Z";
-    } else if (wx === 0 && Math.abs(ang) < 0.1 && $("gcodeMode").value === "G1Z" && activeTab === "waves") {
+    } else if (wx === 0 && Math.abs(ang) < 0.1 && !gChisel && $("gcodeMode").value === "G1Z" && activeTab === "waves") {
       $("gcodeMode").value = "LONG";
     }
   }
   $("wavesX").addEventListener("input", syncAutoMode);
   $("waveAngle").addEventListener("input", syncAutoMode);
+  if ($("gougeMode")) $("gougeMode").addEventListener("change", syncAutoMode);
+  if ($("gougePct")) $("gougePct").addEventListener("input", syncAutoMode);
+  if ($("btnGougeSeed")) {
+    $("btnGougeSeed").addEventListener("click", () => {
+      gougeSeed = Math.floor(1 + Math.random() * 99990);
+      rebuild();
+    });
+  }
 
   const inputIds = [
-    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "wavesY", "waveAngle", "waveSkew", "stepY",
+    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "gougePct", "gougeMode", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
     "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "sawMaterial", "clampKeepoutY",
     "gcodeMode", "exportMirrorMode", "autoSafe", "showClamp", "bidirectional", "enableSaw",
