@@ -82,8 +82,8 @@
                 <button class="preset-btn" data-preset="wave3d">Onda 3D X+Y (G1)</button>
                 <button class="preset-btn" data-preset="sommerse">Onde Sommerse</button>
                 <button class="preset-btn" data-preset="sgorbiato_long">Sgorbiato Rigato</button>
-                <button class="preset-btn" data-preset="sgorbiato_3d" title="Sgorbiato a Mano 3D G1Z — prova prima a vuoto">Sgorbiato 3D (G1Z)</button>
-                <button class="preset-btn" data-preset="onde_piane" title="Effetto doppio pannello: righe fitte piane intatte (stile curvabile) con onda scavata tra una riga e l'altra">Doppio Piano (Righe+Onda)</button>
+                <button class="preset-btn" data-preset="sgorbiato_3d" title="Sgorbiato a Mano 3D G1Z — ATTENZIONE: test reale su F900 fa puntini con T=182!">Sgorbiato 3D (G1Z*)</button>
+                <button class="preset-btn" data-preset="onde_piane" title="Preset verificato per Cyflex F900 (100% LONG continuo, barre piane dritte + onda tra le cave)">F900 Barre+Onda (LONG)</button>
               </div>
             </div>
 
@@ -96,6 +96,10 @@
               <label class="check-field mb-6">
                 <input type="checkbox" id="autoSafe" checked />
                 <span><strong>Sicurezza Automatica Cyflex</strong> (solo cose fattibili!)</span>
+              </label>
+              <label class="check-field mb-6" title="Test reale 30/12 su SCM Cyflex F900: la lama T=182 in G1Z fa solo puntini. Con questa spunta resta sempre 100% LONG continuo!">
+                <input type="checkbox" id="forceLongF900" checked />
+                <span><strong>Solo LONG continuo F900</strong> (blocca G1Z a puntini)</span>
               </label>
               <label class="field mb-6">
                 <span>Materiale (regola calore lama &amp; passate)</span>

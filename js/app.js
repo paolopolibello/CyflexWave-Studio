@@ -611,6 +611,22 @@
     }
   }
 
+  function applyForceLongLock() {
+    const lock = $("forceLongF900") ? $("forceLongF900").checked : false;
+    const angEl = $("waveAngle");
+    const wxEl = $("wavesX");
+    const gModeEl = $("gougeMode");
+    if (lock) {
+      if (angEl) { angEl.value = "0"; angEl.disabled = true; }
+      if (wxEl) { wxEl.value = "0"; wxEl.disabled = true; }
+      if (gModeEl && gModeEl.value === "chisel") gModeEl.value = "flute";
+      $("gcodeMode").value = "LONG";
+    } else {
+      if (angEl) angEl.disabled = false;
+      if (wxEl) wxEl.disabled = false;
+    }
+  }
+
   function applyPreset(name) {
     const p = CyflexPatterns.PRESETS[name];
     if (!p) return;
@@ -618,6 +634,9 @@
     document.querySelectorAll(".preset-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.preset === name);
     });
+    if ($("forceLongF900")) {
+      $("forceLongF900").checked = p.gcodeMode !== "G1Z";
+    }
     writeMm("dx", p.dx);
     writeMm("dy", p.dy);
     writeMm("dz", p.dz);
@@ -639,6 +658,7 @@
     writeMm("marginBottom", p.marginBottom);
     writeMm("marginTop", p.marginTop);
     $("gcodeMode").value = p.gcodeMode;
+    applyForceLongLock();
     rebuild();
     viewer.setCameraPreset("iso");
   }
@@ -664,6 +684,10 @@
   });
 
   function syncAutoMode() {
+    if ($("forceLongF900") && $("forceLongF900").checked) {
+      applyForceLongLock();
+      return;
+    }
     const wx = Number($("wavesX").value) || 0;
     const ang = Number($("waveAngle").value) || 0;
     const gPct = $("gougePct") ? Number($("gougePct").value) || 0 : 0;
@@ -674,6 +698,13 @@
       $("gcodeMode").value = "LONG";
     }
   }
+  if ($("forceLongF900")) {
+    $("forceLongF900").addEventListener("change", () => {
+      applyForceLongLock();
+      rebuild();
+    });
+  }
+  applyForceLongLock();
   $("wavesX").addEventListener("input", syncAutoMode);
   $("waveAngle").addEventListener("input", syncAutoMode);
   if ($("gougeMode")) $("gougeMode").addEventListener("change", syncAutoMode);
