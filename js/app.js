@@ -910,7 +910,7 @@
   });
 
   function downloadWaveOfflineZip(fname) {
-    const parts = window.WaveZipExport.splitXxl(lastSim.xxlText, fname, 360);
+    const parts = window.WaveZipExport.splitXxl(lastSim.xxlText, fname, 54000);
     const report = [
       "REPORT CYFLEXWAVE STUDIO - SCM CYFLEX F900",
       "==========================================",
@@ -924,7 +924,7 @@
       `Carico termico stimato (NON sensorizzato): ${lastSim.thermal ? `${lastSim.thermal.score}/100 (${lastSim.thermal.level}) su ${lastSim.thermal.materialLabel}` : "-"}`,
       `Avanzamento / Passata Z effettivi: ${lastSim.thermal ? `${lastSim.thermal.effectiveFeedRate.toFixed(1)} m/min | Z<=${lastSim.thermal.effectiveMaxStepZ.toFixed(1)} mm` : "-"}`,
       `Pause raffreddamento consigliate: ${lastSim.thermal && lastSim.thermal.coolBreaks > 0 ? `${lastSim.thermal.coolBreaks} x ${lastSim.thermal.coolPauseSec}s (ogni ~${lastSim.thermal.coolEveryM} m, aspirazione SEMPRE accesa!)` : "nessuna obbligatoria (aspirazione accesa)"}`,
-      `Parti .XXL generate: ${parts.length} (ciascuna <= 360 righe per restare < 64 KB .PGM)`,
+      `Parti .XXL generate: ${parts.length} (split ottimizzato <= 54 KB stimati per restare < 64 KB .PGM)`,
       "",
       "ISTRUZIONI:",
       "1) Estrai lo ZIP su Windows con Xilog Plus.",

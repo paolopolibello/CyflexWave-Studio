@@ -103,7 +103,18 @@ window.WaveZipExport = (function () {
     ].join("\r\n");
   }
 
-  function splitXxl(xxlText, stem, maxLines = 360) {
+  // Stima reale misurata con WinXiso.exe per restare sempre sotto XILK = 65536 B:
+  //   XBO ~148 B | LONG ~64 B | G1 ~72 B | G0 ~96 B | F1 ~24 B | header ~600 B
+  function estimateLineBytes(ln) {
+    if (ln.startsWith("XBO ") || ln.startsWith("XB ")) return 148;
+    if (ln.startsWith("LONG ")) return 64;
+    if (ln.startsWith("G1 ")) return 72;
+    if (ln.startsWith("G0 ")) return 96;
+    if (ln === "F1") return 24;
+    return 110;
+  }
+
+  function splitXxl(xxlText, stem, maxPgmBytes = 54000) {
     const cleanStem = String(stem || "wave_cyflex").replace(/[^A-Za-z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "") || "wave_cyflex";
     const lines = xxlText.split(/\r?\n/).filter((l) => l.trim().length > 0);
     const header = [];
@@ -134,12 +145,16 @@ window.WaveZipExport = (function () {
 
     const chunks = [];
     let chunk = [];
+    let chunkBytes = 600;
     for (const blk of blocks) {
-      if (chunk.length > 0 && chunk.length + blk.length > maxLines) {
+      const blkBytes = blk.reduce((s, l) => s + estimateLineBytes(l), 0);
+      if (chunk.length > 0 && chunkBytes + blkBytes > maxPgmBytes) {
         chunks.push(chunk);
         chunk = [];
+        chunkBytes = 600;
       }
       chunk.push(...blk);
+      chunkBytes += blkBytes;
     }
     if (chunk.length > 0) chunks.push(chunk);
     if (chunks.length === 0) chunks.push([]);

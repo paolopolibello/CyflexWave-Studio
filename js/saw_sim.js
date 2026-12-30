@@ -537,6 +537,33 @@ window.CyflexSim = (function () {
     // Verifica anticollisione reale estratta da C:\Scm Group\Xilog Plus\Fxc\Cyflex\long.pgm
     let sawClampCollisionCount = 0;
     let sawClampCollisionAfterMirror = 0;
+    function simplifyG1Segment(segPts, eps = 0.08) {
+      if (segPts.length <= 2) return segPts;
+      const keep = new Uint8Array(segPts.length);
+      keep[0] = 1;
+      keep[segPts.length - 1] = 1;
+      const stack = [[0, segPts.length - 1]];
+      while (stack.length > 0) {
+        const [a, b] = stack.pop();
+        if (b - a <= 1) continue;
+        const pA = segPts[a], pB = segPts[b];
+        const dX = pB.x - pA.x, dZ = pB.z - pA.z;
+        const len = Math.hypot(dX, dZ) || 1;
+        let maxD = -1, idx = -1;
+        for (let i = a + 1; i < b; i++) {
+          const dist = Math.abs(dZ * segPts[i].x - dX * segPts[i].z + pB.x * pA.z - pB.z * pA.x) / len;
+          if (dist > maxD) { maxD = dist; idx = i; }
+        }
+        if (maxD > eps && idx >= 0) {
+          keep[idx] = 1;
+          stack.push([a, idx], [idx, b]);
+        }
+      }
+      const out = [];
+      for (let i = 0; i < segPts.length; i++) if (keep[i]) out.push(segPts[i]);
+      return out;
+    }
+
     if (enableSaw && passes.length > 0) {
       for (const p of passes) {
         const zPk = p.zLevel;
@@ -584,14 +611,16 @@ window.CyflexSim = (function () {
             if (!active && sStart >= 0) {
               const sEnd = k - 1;
               if (sEnd >= sStart) {
-                const first = pts[sStart];
+                const rawSeg = pts.slice(sStart, sEnd + 1);
+                const simp = simplifyG1Segment(rawSeg, 0.08);
+                const first = simp[0];
                 xxlLines.push(`F1`);
                 xxlLines.push(
                   `G0 X=${mx(first.x).toFixed(2)} Y=${expY.toFixed(2)} Z=${first.z.toFixed(2)} T=182`
                 );
-                for (let j = sStart + 1; j <= sEnd; j++) {
+                for (let j = 1; j < simp.length; j++) {
                   xxlLines.push(
-                    `G1 X=${mx(pts[j].x).toFixed(2)} Y=${expY.toFixed(2)} Z=${pts[j].z.toFixed(2)}`
+                    `G1 X=${mx(simp[j].x).toFixed(2)} Y=${expY.toFixed(2)} Z=${simp[j].z.toFixed(2)}`
                   );
                 }
               }
@@ -624,8 +653,17 @@ window.CyflexSim = (function () {
     }
 
     const xxlText = xxlLines.join("\r\n") + "\r\n";
-    const bodyLinesCount = Math.max(0, xxlLines.length - 3);
-    const pgmParts = Math.max(1, Math.ceil(bodyLinesCount / 360));
+    let estBytes = 600;
+    for (let i = 3; i < xxlLines.length; i++) {
+      const ln = xxlLines[i];
+      if (ln.startsWith("XBO ") || ln.startsWith("XB ")) estBytes += 148;
+      else if (ln.startsWith("LONG ")) estBytes += 64;
+      else if (ln.startsWith("G1 ")) estBytes += 72;
+      else if (ln.startsWith("G0 ")) estBytes += 96;
+      else if (ln === "F1") estBytes += 24;
+      else estBytes += 110;
+    }
+    const pgmParts = Math.max(1, Math.ceil(estBytes / 54000));
 
     return {
       dx,

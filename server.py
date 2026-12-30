@@ -49,10 +49,24 @@ class CyflexHandler(SimpleHTTPRequestHandler):
         header_lines = [ln for ln in lines[:3] if ln.startswith("H ") or ln.startswith(";")]
         body_lines = [ln for ln in lines if ln not in header_lines]
 
-        # Split automatically around 360 lines (staying safely under Xilog's XILK=64KB binary limit)
+        # Split using real measured WinXiso.exe byte weights (XILK = 65536 B limit)
         # Never splitting inside an F1 + G0 + G1 block!
-        MAX_LINES_PER_PGM = 360
+        MAX_EST_BYTES = 54_000
         MAX_PGM_BYTES = 58_000
+
+        def est_bytes(ln: str) -> int:
+            if ln.startswith("XBO ") or ln.startswith("XB "):
+                return 148
+            if ln.startswith("LONG "):
+                return 64
+            if ln.startswith("G1 "):
+                return 72
+            if ln.startswith("G0 "):
+                return 96
+            if ln == "F1":
+                return 24
+            return 110
+
         blocks = []
         cur = []
         for idx_ln, ln in enumerate(body_lines):
@@ -73,11 +87,15 @@ class CyflexHandler(SimpleHTTPRequestHandler):
             blocks.append(cur)
         chunks = []
         chunk = []
+        chunk_bytes = 600
         for blk in blocks:
-            if chunk and len(chunk) + len(blk) > MAX_LINES_PER_PGM:
+            blk_bytes = sum(est_bytes(x) for x in blk)
+            if chunk and chunk_bytes + blk_bytes > MAX_EST_BYTES:
                 chunks.append(chunk)
                 chunk = []
+                chunk_bytes = 600
             chunk.extend(blk)
+            chunk_bytes += blk_bytes
         if chunk:
             chunks.append(chunk)
         if not chunks:
