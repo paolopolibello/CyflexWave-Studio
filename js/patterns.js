@@ -184,6 +184,29 @@ window.CyflexPatterns = (function () {
       marginTop: 15,
       gcodeMode: "G1Z",
     },
+    onde_piane: {
+      name: "Onde e Fasce Piane",
+      dx: 800,
+      dy: 480,
+      dz: 20,
+      zMin: 0.0,
+      zMax: 9.0,
+      surfaceCutMm: 0,
+      gougePct: 0,
+      gougeMode: "flute",
+      wavesY: 4.0,
+      waveAngle: 0,
+      waveSkew: 0.0,
+      stepY: 2.0,
+      wavesX: 0.0,
+      phaseShift: 0,
+      marginLeft: 0,
+      marginRight: 0,
+      marginBottom: 125,
+      marginTop: 15,
+      gcodeMode: "LONG",
+      customMode: "banded_wave",
+    },
   };
 
   function hash1D(n, seed) {
@@ -260,6 +283,52 @@ window.CyflexPatterns = (function () {
         if (dist <= 6.5) return zMax;
         if (dist <= 13.0) return zMin;
         return 0;
+      };
+    }
+
+    if (cfg.customMode === "banded_wave") {
+      const mBot = Math.max(0, Number(cfg.marginBottom) || 0);
+      const mTop = Math.max(0, Number(cfg.marginTop) || 0);
+      const bands = Math.max(1, Math.round(wavesY));
+      const flatFrac = 0.42; // 42% del passo lasciato completamente piano (lama sollevata / saltata)
+      const carveStart = flatFrac * 0.5;
+      const carveSpan = 1 - flatFrac;
+
+      return (x, y, dx, dy) => {
+        let vNorm;
+        let uNorm = x / Math.max(1, dx);
+        if (Math.abs(waveAngle) > 0.1) {
+          const cx = x - dx * 0.5;
+          const cy = y - dy * 0.5;
+          const rx = cx * cosA + cy * sinA;
+          const ry = -cx * sinA + cy * cosA;
+          uNorm = rx / Math.max(1, dx) + 0.5;
+          vNorm = ry / Math.max(1, dy) + 0.5;
+        } else {
+          const workH = Math.max(10, dy - mBot - mTop);
+          vNorm = (y - mBot) / workH;
+        }
+
+        const shifted = vNorm * bands + uNorm * (phaseShift / 360) * bands;
+        const cellPhase = shifted - Math.floor(shifted); // 0..1 dentro ogni periodo uguale
+
+        // Fascia piana non scavata: Z = 0 (la lama non passa proprio!)
+        if (cellPhase < carveStart || cellPhase > carveStart + carveSpan) {
+          return 0;
+        }
+
+        const t = (cellPhase - carveStart) / carveSpan; // 0..1 dentro la fascia ondulata
+        const rawArg = t * Math.PI * 2;
+        const warpedArg = rawArg + skew * Math.sin(rawArg);
+        const wy = 0.5 - 0.5 * Math.cos(warpedArg);
+
+        let depth = zMin + (zMax - zMin) * wy;
+        if (wavesX > 0.01) {
+          const argX = uNorm * wavesX * Math.PI * 2 + vNorm * (phaseShift * 2);
+          const wx = 0.5 - 0.5 * Math.cos(argX);
+          depth = zMin + (zMax - zMin) * wy * (0.35 + 0.65 * wx);
+        }
+        return depth;
       };
     }
 

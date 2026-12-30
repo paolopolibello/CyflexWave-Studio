@@ -152,7 +152,7 @@
       edgeF4: $("edgeF4").checked,
       edgeF5: $("edgeF5").checked,
       edgePitch: readMm("edgePitch", 64),
-      customMode: activePreset === "led" && activeTab === "waves" ? "led" : null,
+      customMode: activeTab === "waves" ? (CyflexPatterns.PRESETS[activePreset] && CyflexPatterns.PRESETS[activePreset].customMode) || null : null,
     };
   }
 
