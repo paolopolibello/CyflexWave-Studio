@@ -49,14 +49,42 @@ window.CyflexSim = (function () {
     const feedRateMMin = clamp(Number(cfg.feedRate) || 1.5, 0.2, 12);
     const feedMmSec = (feedRateMMin * 1000) / 60;
     const rapidMmSec = 420; // ~25 m/min rapid travel for smooth playback
-    const stepY = clamp(Number(cfg.stepY) || 1.5, 0.5, 40.0);
+    const autoSafe = cfg.autoSafe !== false;
+    const rawStepY = clamp(Number(cfg.stepY) || 2.0, 0.5, 40.0);
+    const stepY = autoSafe ? Math.max(1.5, rawStepY) : rawStepY;
+    const autoFixes = [];
+    if (autoSafe && rawStepY < 1.5 - 1e-6) {
+      autoFixes.push(`Step Y alzato da ${rawStepY.toFixed(1)} a 1.5 mm (anti-bruciatura/tempi)`);
+    }
+
+    const gcodeMode = cfg.gcodeMode || "LONG";
+    const exportMirrorMode = cfg.exportMirrorMode || "norm";
+    const flipX = exportMirrorMode === "mirror_x" || exportMirrorMode === "mirror_xy";
+    const flipY = exportMirrorMode === "mirror_y" || exportMirrorMode === "mirror_xy";
+    const bidirectional = Boolean(cfg.bidirectional);
+    const enableSaw = cfg.enableSaw !== false;
 
     const marginLeft = clamp(Number(cfg.marginLeft) || 0, 0, dx * 0.45);
     const marginRight = clamp(Number(cfg.marginRight) || 0, 0, dx * 0.45);
-    const marginBottom = clamp(Number(cfg.marginBottom) || 0, 0, dy * 0.45);
-    const marginTop = clamp(Number(cfg.marginTop) || 0, 0, dy * 0.45);
+    let marginBottom = clamp(Number(cfg.marginBottom) || 0, 0, dy * 0.45);
+    let marginTop = clamp(Number(cfg.marginTop) || 0, 0, dy * 0.45);
+    let clampKeepoutY = Math.max(0, Number(cfg.clampKeepoutY) || 0);
 
-    const clampKeepoutY = Math.max(0, Number(cfg.clampKeepoutY) || 0);
+    if (autoSafe) {
+      const safeCap = Math.max(0, dy - 40);
+      const safePinza = Math.min(125, safeCap);
+      if (clampKeepoutY < 125) clampKeepoutY = 125;
+      if (!flipY && marginBottom < safePinza) {
+        marginBottom = safePinza;
+        autoFixes.push(`Margine Inf. Y alzato a ${safePinza.toFixed(0)} mm (sicurezza pinza long.pgm)`);
+      }
+      if (flipY && marginTop < safePinza) {
+        marginTop = safePinza;
+        autoFixes.push(`Margine Sup. Y alzato a ${safePinza.toFixed(0)} mm (pinza dopo specchio Y)`);
+      }
+    }
+
+    const maxSafeZ = autoSafe ? Math.max(0.5, Math.min(maxCorona, dz - 3.0)) : dz - 0.5;
     const x0 = marginLeft;
     const x1 = Math.max(x0 + 10, dx - marginRight);
     const yStart = marginBottom + halfW;
@@ -67,13 +95,6 @@ window.CyflexSim = (function () {
     const depthGrid = new Float32Array(nx * ny);
     const cellDx = dx / (nx - 1);
     const cellDy = dy / (ny - 1);
-
-    const gcodeMode = cfg.gcodeMode || "LONG";
-    const exportMirrorMode = cfg.exportMirrorMode || "norm";
-    const flipX = exportMirrorMode === "mirror_x" || exportMirrorMode === "mirror_xy";
-    const flipY = exportMirrorMode === "mirror_y" || exportMirrorMode === "mirror_xy";
-    const bidirectional = Boolean(cfg.bidirectional);
-    const enableSaw = cfg.enableSaw !== false;
 
     const passes = [];
     const xSamplesPerPass = gcodeMode === "G1Z" ? 50 : 2;
@@ -136,6 +157,11 @@ window.CyflexSim = (function () {
       return rowEnv;
     }
 
+    let crestFixedRows = 0;
+    let clippedDepthRows = 0;
+    let naivePassesCount = 0;
+    let savedPassesCount = 0;
+
     if (enableSaw) {
       const rows = [];
       for (let y = yStart; y <= yEnd + 1e-4; y += stepY) {
@@ -143,12 +169,11 @@ window.CyflexSim = (function () {
       }
       if (rows.length === 0) rows.push(dy * 0.5);
 
+      // 1) Campionamento profilo grezzo di tutte le righe Y
+      const rawRowPts = new Array(rows.length);
+      const rawPeaks = new Float32Array(rows.length);
       for (let r = 0; r < rows.length; r++) {
         const y = rows[r];
-        if (clampKeepoutY > 0 && y - halfW < clampKeepoutY) {
-          clampViolation = true;
-        }
-
         const rowPts = [];
         let rowPeakZ = 0;
         if (gcodeMode !== "G1Z") {
@@ -158,43 +183,128 @@ window.CyflexSim = (function () {
             const xx = x0 + ((x1 - x0) * s) / (samples - 1);
             sum += clamp(depthTargetFn(xx, y, dx, dy), 0, dz - 0.5);
           }
-          const zConst = sum / samples;
+          const rawZ = sum / samples;
+          const zConst = autoSafe && rawZ > maxSafeZ ? (clippedDepthRows++, maxSafeZ) : rawZ;
           rowPeakZ = zConst;
           rowPts.push({ x: x0, z: zConst }, { x: x1, z: zConst });
         } else {
           for (let s = 0; s < xSamplesPerPass; s++) {
             const xx = x0 + ((x1 - x0) * s) / (xSamplesPerPass - 1);
-            const zz = clamp(depthTargetFn(xx, y, dx, dy), 0, dz - 0.5);
+            const rawZ = clamp(depthTargetFn(xx, y, dx, dy), 0, dz - 0.5);
+            const zz = autoSafe && rawZ > maxSafeZ ? maxSafeZ : rawZ;
+            if (autoSafe && rawZ > maxSafeZ) clippedDepthRows++;
             if (zz > rowPeakZ) rowPeakZ = zz;
             rowPts.push({ x: xx, z: zz });
           }
         }
+        rawRowPts[r] = rowPts;
+        rawPeaks[r] = rowPeakZ;
+      }
 
-        if (rowPeakZ <= 0.05) continue;
+      if (autoSafe && clippedDepthRows > 0) {
+        autoFixes.push(`Prof. Z limitata a ${maxSafeZ.toFixed(1)} mm (corona ${maxCorona} / fondo ≥3 mm)`);
+      }
+
+      // 2) Filtro anti-cresta sottile (< 5 mm) tramite apertura morfologica su h(y)=dz-z
+      //    Elimina SOLO picchi stretti e fragili lasciando intatti i gradini netti dei bordi larghi!
+      const safePeaks = new Float32Array(rawPeaks);
+      if (autoSafe && rows.length >= 3 && gcodeMode !== "G1Z") {
+        const nR = rows.length;
+        const halfK = Math.max(1, Math.round(2.5 / stepY));
+        const hArr = new Float32Array(nR);
+        for (let r = 0; r < nR; r++) hArr[r] = dz - rawPeaks[r];
+
+        const eroded = new Float32Array(nR);
+        for (let r = 0; r < nR; r++) {
+          let mn = Infinity;
+          for (let j = r - halfK; j <= r + halfK; j++) {
+            const val = j < 0 || j >= nR ? dz : hArr[j];
+            if (val < mn) mn = val;
+          }
+          eroded[r] = mn;
+        }
+        for (let r = 0; r < nR; r++) {
+          let mxH = -Infinity;
+          for (let j = r - halfK; j <= r + halfK; j++) {
+            const jj = j < 0 ? 0 : j >= nR ? nR - 1 : j;
+            if (eroded[jj] > mxH) mxH = eroded[jj];
+          }
+          const newZ = clamp(dz - mxH, 0, maxSafeZ);
+          if (newZ > rawPeaks[r] + 0.2) {
+            safePeaks[r] = newZ;
+            crestFixedRows++;
+          }
+        }
+        if (crestFixedRows > 0) {
+          autoFixes.push(`${crestFixedRows} righe di cresta fragile (<5 mm) smussate`);
+        }
+      }
+
+      // 3) Generazione passate con Sgrosso Intelligente (niente 3 passate inutili su righe sovrapposte!)
+      let prevFinalZ = 0;
+      for (let r = 0; r < rows.length; r++) {
+        const y = rows[r];
+        if (clampKeepoutY > 0 && y - halfW < clampKeepoutY) {
+          clampViolation = true;
+        }
+
+        const rowPts = rawRowPts[r];
+        let rowPeakZ = safePeaks[r];
+        if (autoSafe && gcodeMode !== "G1Z" && Math.abs(rowPeakZ - rawPeaks[r]) > 1e-4) {
+          rowPts[0].z = rowPeakZ;
+          rowPts[1].z = rowPeakZ;
+        }
+
+        if (rowPeakZ <= 0.05) {
+          prevFinalZ = 0;
+          continue;
+        }
         if (rowPeakZ > maxCorona + 0.01) flangeViolation = true;
 
         const iyMin = Math.max(0, Math.floor((y - halfW) / cellDy));
         const iyMax = Math.min(ny - 1, Math.ceil((y + halfW) / cellDy));
 
         const fullEnv = computeRowEnvelope(rowPts);
-        const nZPasses = Math.max(1, Math.ceil(rowPeakZ / maxStepZ));
+        const naiveN = Math.max(1, Math.ceil(rowPeakZ / maxStepZ));
+        naivePassesCount += naiveN;
+
+        let zLevels;
+        if (autoSafe && stepY < bladeThick * 0.98 && r > 0 && prevFinalZ > 0) {
+          const excess = rowPeakZ - prevFinalZ;
+          if (excess <= maxStepZ + 1e-4) {
+            zLevels = [rowPeakZ];
+          } else {
+            const nExtra = Math.ceil(excess / maxStepZ);
+            zLevels = [];
+            for (let k = 1; k <= nExtra; k++) {
+              zLevels.push(prevFinalZ + (excess * k) / nExtra);
+            }
+          }
+        } else {
+          zLevels = [];
+          for (let k = 1; k <= naiveN; k++) {
+            zLevels.push((rowPeakZ * k) / naiveN);
+          }
+        }
+        prevFinalZ = rowPeakZ;
         const reverse = bidirectional && r % 2 === 1;
 
-        for (let zp = 1; zp <= nZPasses; zp++) {
-          const frac = zp / nZPasses;
+        for (let zp = 0; zp < zLevels.length; zp++) {
+          const targetZ = zLevels[zp];
+          const frac = rowPeakZ > 1e-5 ? targetZ / rowPeakZ : 1;
           const passPts = rowPts.map((p) => ({
             x: p.x,
             z: Number((p.z * frac).toFixed(2)),
           }));
-          const passEnv = zp === nZPasses
+          const passEnv = zp === zLevels.length - 1
             ? fullEnv
             : fullEnv.map((v) => Math.max(0, v * frac));
 
           passes.push({
             rowIdx: r,
             y: Number(y.toFixed(2)),
-            zLevel: Number((rowPeakZ * frac).toFixed(2)),
-            isFinalZ: zp === nZPasses,
+            zLevel: Number(targetZ.toFixed(2)),
+            isFinalZ: zp === zLevels.length - 1,
             points: reverse ? passPts.slice().reverse() : passPts,
             x0,
             x1,
@@ -219,6 +329,10 @@ window.CyflexSim = (function () {
             }
           }
         }
+      }
+      savedPassesCount = Math.max(0, naivePassesCount - totalPassesCount);
+      if (autoSafe && savedPassesCount > 0) {
+        autoFixes.push(`Sgrosso smart: ${totalPassesCount} passate invece di ${naivePassesCount} (-${savedPassesCount})`);
       }
     }
 
@@ -441,6 +555,14 @@ window.CyflexSim = (function () {
       sawClampCollisionAfterMirror,
       exportMirrorMode,
       gcodeMode,
+      autoSafe,
+      autoFixes,
+      crestFixedRows,
+      clippedDepthRows,
+      savedPassesCount,
+      effectiveStepY: stepY,
+      effectiveMarginBottom: marginBottom,
+      effectiveMarginTop: marginTop,
       flangeViolation,
       axisYViolation,
       longPanelNote,

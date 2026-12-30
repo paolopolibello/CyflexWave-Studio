@@ -120,6 +120,7 @@
       clampKeepoutY: readMm("clampKeepoutY", 125),
       gcodeMode: $("gcodeMode").value,
       exportMirrorMode: $("exportMirrorMode") ? $("exportMirrorMode").value : "norm",
+      autoSafe: $("autoSafe") ? $("autoSafe").checked : true,
       bidirectional: $("bidirectional").checked,
       enableSaw: $("enableSaw").checked,
       boreMode: $("boreMode").value,
@@ -432,6 +433,19 @@
       ph.textContent = `Fori: ${sim.bores.length} | Ponte min: ${bridgeTxt} | ${pgmTxt}`;
       ph.classList.toggle("warn", sim.fragileBridge || sim.pgmParts > 1);
     }
+
+    const safeTxt = !sim.autoSafe
+      ? "ATTENZIONE: Sicurezza automatica disattivata (controlla tu pinza, corona e creste!)."
+      : sim.autoFixes && sim.autoFixes.length
+      ? `Auto-corretto: ${sim.autoFixes.join(" • ")}`
+      : "✓ Tutto fattibile e sicuro sulla Cyflex F900 (Y≥125, corona OK, creste ≥5 mm).";
+    const safeWarn = !sim.autoSafe || (sim.autoFixes && (sim.crestFixedRows > 0 || sim.clippedDepthRows > 0));
+    ["autoSafeStatus", "curveSafeStatus"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = safeTxt;
+      el.classList.toggle("warn", Boolean(safeWarn));
+    });
   }
 
   function applyProgressState(updateMeshGeometry = true) {
@@ -611,7 +625,7 @@
     "dx", "dy", "dz", "zMin", "zMax", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
     "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "clampKeepoutY",
-    "gcodeMode", "exportMirrorMode", "showClamp", "bidirectional", "enableSaw",
+    "gcodeMode", "exportMirrorMode", "autoSafe", "showClamp", "bidirectional", "enableSaw",
     "boreMode", "boreDia", "boreDepth", "borePitch", "boreModWave", "boreStagger", "boreThrough",
     "portraitStrategy", "portraitPitch", "portraitFrame", "portraitOffsetX", "portraitOffsetY",
     "portraitScale", "portraitContrast", "portraitThreshold", "portraitStagger", "imgMirrorX",
