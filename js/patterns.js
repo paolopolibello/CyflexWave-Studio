@@ -192,6 +192,8 @@ window.CyflexPatterns = (function () {
       zMin: 1.5,
       zMax: 9.5,
       surfaceCutMm: 0,
+      ribPitch: 24,
+      ribFlatPct: 50,
       gougePct: 0,
       gougeMode: "flute",
       wavesY: 2.0,
@@ -205,7 +207,6 @@ window.CyflexPatterns = (function () {
       marginBottom: 125,
       marginTop: 15,
       gcodeMode: "LONG",
-      customMode: "banded_wave",
     },
   };
 
@@ -263,6 +264,34 @@ window.CyflexPatterns = (function () {
     };
   }
 
+  /**
+   * Applica "Barre Dritte Regolari" (stile pannello curvabile) SOPRA qualsiasi onda/superficie.
+   * Le barre piane Z=0 restano SEMPRE dritte e parallele all'asse X (direzione reale lama Cyflex!),
+   * anche quando l'onda sottostante e' ruotata (waveAngle != 0) o modulata su X.
+   */
+  function applyRibMask(baseFn, cfg) {
+    const ribPitch = Number(cfg.ribPitch) || 0;
+    if (ribPitch < 6) return baseFn;
+    const flatFrac = Math.max(0.15, Math.min(0.80, (Number(cfg.ribFlatPct) || 50) / 100));
+    const mBot = Math.max(0, Number(cfg.marginBottom) || 0);
+    const bladeThick = Math.max(1.0, Number(cfg.bladeThick) || 3.2);
+    const slotTarget = (1 - flatFrac) * ribPitch;
+    // Compensa lo spessore reale della lama cosi il rapporto barra/cava rispecchia esattamente lo slider
+    const grooveMask = Math.max(0.8, slotTarget - bladeThick);
+
+    return (x, y, dx, dy) => {
+      const coordY = y - mBot;
+      const slotIdx = Math.floor(coordY / ribPitch);
+      const local = coordY - slotIdx * ribPitch;
+      if (local < (ribPitch - grooveMask) * 0.5 || local > (ribPitch + grooveMask) * 0.5) {
+        return 0;
+      }
+      // Valuta l'onda al centro Y della cava -> fondo piatto e regolare dentro ogni cava dritta!
+      const slotCenterY = mBot + (slotIdx + 0.5) * ribPitch;
+      return baseFn(x, slotCenterY, dx, dy);
+    };
+  }
+
   function createWaveFunction(cfg) {
     const zMin = Number(cfg.zMin) || 0;
     const zMax = Math.max(zMin, Number(cfg.zMax) || 8);
@@ -283,52 +312,6 @@ window.CyflexPatterns = (function () {
         if (dist <= 6.5) return zMax;
         if (dist <= 13.0) return zMin;
         return 0;
-      };
-    }
-
-    if (cfg.customMode === "banded_wave") {
-      // Effetto "Barre dritte regolari + Onda":
-      // ogni 24 mm: barra piana intatta in cima (~12 mm, Z=0, saltata dalla lama)
-      // + cava quadrata a fondo PIATTO (~12 mm) la cui profondita' segue l'onda tra una cava e l'altra.
-      const mBot = Math.max(0, Number(cfg.marginBottom) || 0);
-      const mTop = Math.max(0, Number(cfg.marginTop) || 0);
-      const ribPitch = 24.0;   // passo regolare (barra + cava)
-      const grooveMask = 8.4;  // con lama 3.2mm -> cava piatta ~11.6mm e barra piana ~12.4mm!
-
-      return (x, y, dx, dy) => {
-        const workH = Math.max(10, dy - mBot - mTop);
-        let uNorm = x / Math.max(1, dx);
-        let coordY = y - mBot;
-        if (Math.abs(waveAngle) > 0.1) {
-          const cx = x - dx * 0.5;
-          const cy = y - dy * 0.5;
-          const rx = cx * cosA + cy * sinA;
-          const ry = -cx * sinA + cy * cosA;
-          uNorm = rx / Math.max(1, dx) + 0.5;
-          coordY = ry + dy * 0.5;
-        }
-
-        const slotIdx = Math.floor(coordY / ribPitch);
-        const local = coordY - slotIdx * ribPitch;
-        // Zona barra piana intatta: Z = 0 (la lama NON passa qui!)
-        if (local < (ribPitch - grooveMask) * 0.5 || local > (ribPitch + grooveMask) * 0.5) {
-          return 0;
-        }
-
-        // Valuta l'onda al CENTRO della cava -> fondo perfettamente PIATTO e squadrato dentro ogni cava!
-        const slotCenterY = (slotIdx + 0.5) * ribPitch;
-        const vNorm = Math.abs(waveAngle) > 0.1 ? slotCenterY / Math.max(1, dy) : slotCenterY / workH;
-        const baseArgY = vNorm * wavesY * Math.PI * 2 + uNorm * (phaseShift / 180) * Math.PI * wavesY;
-        const warpedY = baseArgY + skew * Math.sin(baseArgY);
-        const wy = 0.5 - 0.5 * Math.cos(warpedY);
-
-        let depth = zMin + (zMax - zMin) * wy;
-        if (wavesX > 0.01) {
-          const argX = uNorm * wavesX * Math.PI * 2 + vNorm * (phaseShift * 2);
-          const wx = 0.5 - 0.5 * Math.cos(argX);
-          depth = zMin + (zMax - zMin) * (0.5 * wy + 0.5 * wx);
-        }
-        return depth;
       };
     }
 
@@ -808,5 +791,5 @@ window.CyflexPatterns = (function () {
     };
   }
 
-  return { PRESETS, createWaveFunction, applyGougeTexture, generateDemoPortrait, generateBores, createCurveEditor };
+  return { PRESETS, createWaveFunction, applyGougeTexture, applyRibMask, generateDemoPortrait, generateBores, createCurveEditor };
 })();

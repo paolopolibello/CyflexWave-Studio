@@ -18,7 +18,7 @@
 
   // Campi di lunghezza da convertire automaticamente tra mm e cm
   const LENGTH_INPUTS = [
-    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "stepY",
+    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "ribPitch", "stepY",
     "marginLeft", "marginRight", "marginBottom", "marginTop",
     "portraitPitch", "portraitFrame", "portraitOffsetX", "portraitOffsetY",
     "boreDepth", "borePitch", "edgePitch",
@@ -104,6 +104,8 @@
       zMin: readMm("zMin", 1.5),
       zMax: readMm("zMax", 9.0),
       surfaceCutMm: readMm("surfaceCutMm", 0),
+      ribPitch: readMm("ribPitch", 0),
+      ribFlatPct: $("ribFlatPct") ? Number($("ribFlatPct").value) || 50 : 50,
       gougePct: $("gougePct") ? Number($("gougePct").value) || 0 : 0,
       gougeMode: $("gougeMode") ? $("gougeMode").value : "flute",
       gougeSeed,
@@ -164,6 +166,13 @@
     if ($("lblSurfaceCut")) {
       $("lblSurfaceCut").textContent = cutVal > 0.01 ? `${fmtLen(cutVal)} (lascia piano!)` : `0 ${currentUnit} (Off)`;
     }
+    if ($("lblRibPitch")) {
+      const rp = cfg.ribPitch || 0;
+      $("lblRibPitch").textContent = rp >= 6 ? fmtLen(rp, currentUnit === "cm" ? 1 : 0) : "Off";
+    }
+    if ($("lblRibFlatPct")) {
+      $("lblRibFlatPct").textContent = `${Math.round(cfg.ribFlatPct || 50)}%`;
+    }
     if ($("lblGougePct")) {
       $("lblGougePct").textContent = `${cfg.gougePct || 0}%`;
     }
@@ -195,11 +204,13 @@
       const decorated = (cfg.gougePct || 0) > 0.5 && cfg.customMode !== "led"
         ? CyflexPatterns.applyGougeTexture(fn, cfg)
         : fn;
-      if (cut <= 0.01 || cfg.customMode === "led") return decorated;
-      return (x, y, dx, dy) => {
-        const z = decorated(x, y, dx, dy);
-        return z <= cut ? 0 : z - cut;
-      };
+      const cutFn = cut <= 0.01 || cfg.customMode === "led"
+        ? decorated
+        : (x, y, dx, dy) => {
+            const z = decorated(x, y, dx, dy);
+            return z <= cut ? 0 : z - cut;
+          };
+      return cfg.customMode === "led" ? cutFn : CyflexPatterns.applyRibMask(cutFn, cfg);
     };
 
     if (activeTab === "curve") {
@@ -613,6 +624,8 @@
     writeMm("zMin", p.zMin);
     writeMm("zMax", p.zMax);
     if ($("surfaceCutMm")) writeMm("surfaceCutMm", p.surfaceCutMm || 0);
+    if ($("ribPitch")) writeMm("ribPitch", p.ribPitch || 0);
+    if ($("ribFlatPct")) $("ribFlatPct").value = String(p.ribFlatPct || 50);
     if ($("gougePct")) $("gougePct").value = String(p.gougePct || 0);
     if ($("gougeMode")) $("gougeMode").value = p.gougeMode || "flute";
     $("wavesY").value = p.wavesY;
@@ -673,7 +686,7 @@
   }
 
   const inputIds = [
-    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "gougePct", "gougeMode", "wavesY", "waveAngle", "waveSkew", "stepY",
+    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "ribPitch", "ribFlatPct", "gougePct", "gougeMode", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
     "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "sawMaterial", "clampKeepoutY",
     "gcodeMode", "exportMirrorMode", "autoSafe", "showClamp", "bidirectional", "enableSaw",
