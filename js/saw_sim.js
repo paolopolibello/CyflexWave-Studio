@@ -572,15 +572,27 @@ window.CyflexSim = (function () {
           const p = passes[idx];
           const expY = my(p.y);
           const pts = p.points;
-          const first = pts[0];
-          xxlLines.push(`F1`);
-          xxlLines.push(
-            `G0 X=${mx(first.x).toFixed(2)} Y=${expY.toFixed(2)} Z=${first.z.toFixed(2)} T=182`
-          );
-          for (let k = 1; k < pts.length; k++) {
-            xxlLines.push(
-              `G1 X=${mx(pts[k].x).toFixed(2)} Y=${expY.toFixed(2)} Z=${pts[k].z.toFixed(2)}`
-            );
+          // Spezza automaticamente in tratti distinti dove Z > 0.05 cosi' le zone piatte intatte (Z=0) non vengono sfiorate dalla lama!
+          let sStart = -1;
+          for (let k = 0; k <= pts.length; k++) {
+            const active = k < pts.length && pts[k].z > 0.05;
+            if (active && sStart < 0) sStart = k;
+            if (!active && sStart >= 0) {
+              const sEnd = k - 1;
+              if (sEnd >= sStart) {
+                const first = pts[sStart];
+                xxlLines.push(`F1`);
+                xxlLines.push(
+                  `G0 X=${mx(first.x).toFixed(2)} Y=${expY.toFixed(2)} Z=${first.z.toFixed(2)} T=182`
+                );
+                for (let j = sStart + 1; j <= sEnd; j++) {
+                  xxlLines.push(
+                    `G1 X=${mx(pts[j].x).toFixed(2)} Y=${expY.toFixed(2)} Z=${pts[j].z.toFixed(2)}`
+                  );
+                }
+              }
+              sStart = -1;
+            }
           }
         }
       }

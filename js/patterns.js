@@ -118,6 +118,26 @@ window.CyflexPatterns = (function () {
       marginTop: 15,
       gcodeMode: "G1Z",
     },
+    sommerse: {
+      name: "Onde Sommerse (Piano Liscio)",
+      dx: 800,
+      dy: 480,
+      dz: 20,
+      zMin: 0.0,
+      zMax: 10.5,
+      surfaceCutMm: 4.5,
+      wavesY: 3.0,
+      waveAngle: 0,
+      waveSkew: 0.2,
+      stepY: 2.0,
+      wavesX: 0.0,
+      phaseShift: 0,
+      marginLeft: 0,
+      marginRight: 0,
+      marginBottom: 125,
+      marginTop: 15,
+      gcodeMode: "LONG",
+    },
   };
 
   function createWaveFunction(cfg) {

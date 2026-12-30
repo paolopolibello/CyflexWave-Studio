@@ -17,7 +17,7 @@
 
   // Campi di lunghezza da convertire automaticamente tra mm e cm
   const LENGTH_INPUTS = [
-    "dx", "dy", "dz", "zMin", "zMax", "stepY",
+    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "stepY",
     "marginLeft", "marginRight", "marginBottom", "marginTop",
     "portraitPitch", "portraitFrame", "portraitOffsetX", "portraitOffsetY",
     "boreDepth", "borePitch", "edgePitch",
@@ -102,6 +102,7 @@
       dz: readMm("dz", 20),
       zMin: readMm("zMin", 1.5),
       zMax: readMm("zMax", 9.0),
+      surfaceCutMm: readMm("surfaceCutMm", 0),
       wavesY: Number($("wavesY").value),
       waveAngle: Number($("waveAngle").value) || 0,
       waveSkew: Number($("waveSkew").value),
@@ -155,6 +156,10 @@
     const zLo = Math.min(cfg.zMin, cfg.zMax);
     const zHi = Math.max(cfg.zMin, cfg.zMax);
     $("lblDepthRange").textContent = `${(zLo * unitScale()).toFixed(currentUnit === "cm" ? 2 : 1)} – ${fmtLen(zHi)}`;
+    const cutVal = cfg.surfaceCutMm || 0;
+    if ($("lblSurfaceCut")) {
+      $("lblSurfaceCut").textContent = cutVal > 0.01 ? `${fmtLen(cutVal)} (lascia piano!)` : `0 ${currentUnit} (Off)`;
+    }
     $("lblWavesY").textContent = `${cfg.wavesY.toFixed(2)} cicli`;
     $("lblWaveAngle").textContent = `${cfg.waveAngle.toFixed(0)}°`;
     $("lblSkew").textContent = cfg.waveSkew.toFixed(2);
@@ -178,9 +183,17 @@
   function getActiveDepthFn(cfg) {
     const zLo = Math.min(cfg.zMin, cfg.zMax);
     const zHi = Math.max(cfg.zMin, cfg.zMax);
+    const cut = Math.max(0, Number(cfg.surfaceCutMm) || 0);
+    const wrapSurfaceCut = (fn) => {
+      if (cut <= 0.01 || cfg.customMode === "led") return fn;
+      return (x, y, dx, dy) => {
+        const z = fn(x, y, dx, dy);
+        return z <= cut ? 0 : z - cut;
+      };
+    };
 
     if (activeTab === "curve") {
-      return curveEditor.getFunction(zLo, zHi, cfg.waveAngle);
+      return wrapSurfaceCut(curveEditor.getFunction(zLo, zHi, cfg.waveAngle));
     }
     if (activeTab === "image" && loadedImgData) {
       const invert = $("imgInvert").checked;
@@ -199,7 +212,7 @@
       const left = cfg.dx * 0.5 - drawW * 0.5 + cfg.portraitOffsetX;
       const bottom = cfg.dy * 0.5 - drawH * 0.5 + cfg.portraitOffsetY;
 
-      return (x, y) => {
+      return wrapSurfaceCut((x, y) => {
         let u = (x - left) / Math.max(1, drawW);
         const v = 1 - (y - bottom) / Math.max(1, drawH);
         if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
@@ -209,9 +222,9 @@
         let lum = data[py * width + px] / 255;
         if (invert) lum = 1 - lum;
         return zLo + (zHi - zLo) * lum;
-      };
+      });
     }
-    return CyflexPatterns.createWaveFunction(cfg);
+    return wrapSurfaceCut(CyflexPatterns.createWaveFunction(cfg));
   }
 
   // Disegna l'anteprima proporzionale sul pannello + cornice trascinabile
@@ -589,6 +602,7 @@
     writeMm("dz", p.dz);
     writeMm("zMin", p.zMin);
     writeMm("zMax", p.zMax);
+    if ($("surfaceCutMm")) writeMm("surfaceCutMm", p.surfaceCutMm || 0);
     $("wavesY").value = p.wavesY;
     $("waveAngle").value = p.waveAngle || 0;
     $("waveSkew").value = p.waveSkew;
@@ -637,7 +651,7 @@
   $("waveAngle").addEventListener("input", syncAutoMode);
 
   const inputIds = [
-    "dx", "dy", "dz", "zMin", "zMax", "wavesY", "waveAngle", "waveSkew", "stepY",
+    "dx", "dy", "dz", "zMin", "zMax", "surfaceCutMm", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
     "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "sawMaterial", "clampKeepoutY",
     "gcodeMode", "exportMirrorMode", "autoSafe", "showClamp", "bidirectional", "enableSaw",
