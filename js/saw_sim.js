@@ -24,6 +24,16 @@ window.CyflexSim = (function () {
     sawMaxCorona: 12,
   };
 
+  // Parametri termici / usura reali per lama HM Ø120 × 3.2 mm su legno
+  // (stima euristica del carico termico, NON un termometro in °C)
+  const MATERIAL_THERMAL = {
+    betulla: { label: "Multistrato Betulla", maxFullPassZ: 4.0, feedMin: 2.0, feedOpt: 3.0, feedMax: 4.5, heatFactor: 1.0, coolEveryM: 22, coolPauseSec: 60 },
+    mdf: { label: "MDF / Valchromat", maxFullPassZ: 3.5, feedMin: 2.2, feedOpt: 3.0, feedMax: 4.5, heatFactor: 1.35, coolEveryM: 16, coolPauseSec: 90 },
+    rovere: { label: "Rovere / Noce (massello duro)", maxFullPassZ: 3.0, feedMin: 1.8, feedOpt: 2.5, feedMax: 4.0, heatFactor: 1.45, coolEveryM: 14, coolPauseSec: 90 },
+    abete: { label: "Abete / Pino (tenero)", maxFullPassZ: 5.0, feedMin: 2.2, feedOpt: 3.5, feedMax: 5.0, heatFactor: 0.85, coolEveryM: 26, coolPauseSec: 45 },
+    nobilitato: { label: "Nobilitato / Truciolare", maxFullPassZ: 3.5, feedMin: 2.0, feedOpt: 2.8, feedMax: 4.2, heatFactor: 1.3, coolEveryM: 16, coolPauseSec: 75 },
+  };
+
   const MIRROR_LABELS = {
     norm: "Normale (X=X, Y=Y)",
     mirror_x: "Specchia X in export (SX <-> DX)",
@@ -45,14 +55,26 @@ window.CyflexSim = (function () {
     const bladeThick = clamp(Number(cfg.bladeThick) || MACHINE_SPEC.sawThick, 1.0, 10.0);
     const halfW = bladeThick * 0.5;
     const maxCorona = clamp(Number(cfg.maxCorona) || MACHINE_SPEC.sawMaxCorona, 3, 25);
-    const maxStepZ = clamp(Number(cfg.maxStepZ) || 4.0, 0.5, maxCorona);
-    const feedRateMMin = clamp(Number(cfg.feedRate) || 1.5, 0.2, 12);
+    const autoSafe = cfg.autoSafe !== false;
+    const sawMaterial = cfg.sawMaterial || "betulla";
+    const matInfo = MATERIAL_THERMAL[sawMaterial] || MATERIAL_THERMAL.betulla;
+    const rawMaxStepZ = clamp(Number(cfg.maxStepZ) || matInfo.maxFullPassZ, 0.5, maxCorona);
+    const maxStepZ = autoSafe ? Math.min(rawMaxStepZ, matInfo.maxFullPassZ) : rawMaxStepZ;
+    const rawFeedRate = clamp(Number(cfg.feedRate) || matInfo.feedOpt, 0.2, 12);
+    const feedRateMMin = autoSafe ? clamp(rawFeedRate, matInfo.feedMin, matInfo.feedMax) : rawFeedRate;
     const feedMmSec = (feedRateMMin * 1000) / 60;
     const rapidMmSec = 420; // ~25 m/min rapid travel for smooth playback
-    const autoSafe = cfg.autoSafe !== false;
     const rawStepY = clamp(Number(cfg.stepY) || 2.0, 0.5, 40.0);
     const stepY = autoSafe ? Math.max(1.5, rawStepY) : rawStepY;
     const autoFixes = [];
+    if (autoSafe && rawMaxStepZ > matInfo.maxFullPassZ + 1e-4) {
+      autoFixes.push(`Passata Z ridotta a ${matInfo.maxFullPassZ.toFixed(1)} mm (${matInfo.label}: anti-surriscaldamento)`);
+    }
+    if (autoSafe && rawFeedRate < matInfo.feedMin - 1e-4) {
+      autoFixes.push(`Feed alzato a ${matInfo.feedMin.toFixed(1)} m/min (troppo lento brucia/scalda la lama!)`);
+    } else if (autoSafe && rawFeedRate > matInfo.feedMax + 1e-4) {
+      autoFixes.push(`Feed limitato a ${matInfo.feedMax.toFixed(1)} m/min (anti-sovraccarico motore)`);
+    }
     if (autoSafe && rawStepY < 1.5 - 1e-6) {
       autoFixes.push(`Step Y alzato da ${rawStepY.toFixed(1)} a 1.5 mm (anti-bruciatura/tempi)`);
     }
@@ -464,6 +486,42 @@ window.CyflexSim = (function () {
       flangeViolation = true;
     }
 
+    const totalCutM = totalCutLengthMm / 1000;
+    const rubbingRisk = rawFeedRate < matInfo.feedMin - 0.05;
+    const overloadRisk = rawFeedRate > matInfo.feedMax + 0.05;
+    const deepRatio = maxStepZ / Math.max(1, matInfo.maxFullPassZ);
+    const dutyRatio = totalCutM / Math.max(1, matInfo.coolEveryM);
+    const coolBreaks = totalCutM > matInfo.coolEveryM ? Math.floor(totalCutM / matInfo.coolEveryM) : 0;
+    const heatRaw =
+      (deepRatio * 34 +
+        (rubbingRisk ? 28 : 0) +
+        (overloadRisk ? 26 : 0) +
+        Math.min(1.6, dutyRatio) * 26 +
+        (rawStepY < 1.5 ? 18 : 0)) *
+      matInfo.heatFactor;
+    const thermalScore = Math.round(clamp(heatRaw, 0, 100));
+    const thermalLevel = thermalScore >= 75 ? "hot" : thermalScore >= 52 ? "warm" : thermalScore >= 28 ? "ok" : "low";
+    const thermalNotes = [];
+    if (rubbingRisk) thermalNotes.push(`Feed ${rawFeedRate.toFixed(1)} m/min troppo lento: sfrega e scalda la lama (meglio ${matInfo.feedOpt.toFixed(1)} m/min)`);
+    if (overloadRisk) thermalNotes.push(`Feed ${rawFeedRate.toFixed(1)} m/min alto per ${matInfo.label}`);
+    if (rawMaxStepZ > matInfo.maxFullPassZ + 0.1) thermalNotes.push(`Passata Z ${rawMaxStepZ.toFixed(1)} mm pesante su ${matInfo.label}`);
+    if (coolBreaks > 0) thermalNotes.push(`Consigliate ${coolBreaks} pause raffreddamento da ${matInfo.coolPauseSec}s (ogni ~${matInfo.coolEveryM} m di taglio)`);
+    const thermal = {
+      material: sawMaterial,
+      materialLabel: matInfo.label,
+      score: thermalScore,
+      level: thermalLevel,
+      effectiveMaxStepZ: maxStepZ,
+      effectiveFeedRate: feedRateMMin,
+      recommendedFeed: matInfo.feedOpt,
+      coolEveryM: matInfo.coolEveryM,
+      coolPauseSec: matInfo.coolPauseSec,
+      coolBreaks,
+      rubbingRisk,
+      overloadRisk,
+      notes: thermalNotes,
+    };
+
     const usableYMin = Math.max(marginBottom, clampKeepoutY);
     const usableYMax = Math.min(dy - marginTop, MACHINE_SPEC.maxYAxis);
     const workAreaWidth = Math.max(0, x1 - x0);
@@ -592,6 +650,7 @@ window.CyflexSim = (function () {
       missingD35Bores,
       flatThroughBores,
       isEmptyJob: passes.length === 0 && validBores.length === 0,
+      thermal,
       exportMirrorMode,
       gcodeMode,
       autoSafe,
@@ -701,5 +760,5 @@ window.CyflexSim = (function () {
     };
   }
 
-  return { MACHINE_SPEC, MIRROR_LABELS, simulatePanel, sampleSimulationAt, clamp };
+  return { MACHINE_SPEC, MATERIAL_THERMAL, MIRROR_LABELS, simulatePanel, sampleSimulationAt, clamp };
 })();

@@ -116,7 +116,8 @@
       bladeThick: readMm("bladeThick", 3.2),
       maxCorona: readMm("maxCorona", 12),
       maxStepZ: readMm("maxStepZ", 4.0),
-      feedRate: Number($("feedRate").value) || 1.5,
+      feedRate: Number($("feedRate").value) || 3.0,
+      sawMaterial: $("sawMaterial") ? $("sawMaterial").value : "betulla",
       clampKeepoutY: readMm("clampKeepoutY", 125),
       gcodeMode: $("gcodeMode").value,
       exportMirrorMode: $("exportMirrorMode") ? $("exportMirrorMode").value : "norm",
@@ -444,12 +445,16 @@
       ph.classList.toggle("warn", sim.fragileBridge || sim.pgmParts > 1);
     }
 
+    const th = sim.thermal;
+    const thBadge = th
+      ? `Termico [${th.materialLabel}]: ${th.level === "hot" ? "CALDO!" : th.level === "warm" ? "MEDIO-ALTO" : th.level === "ok" ? "OK" : "BASSO"} (${th.score}/100, feed eff. ${th.effectiveFeedRate.toFixed(1)} m/min, step Z≤${th.effectiveMaxStepZ.toFixed(1)} mm${th.coolBreaks > 0 ? `, ${th.coolBreaks} pause ${th.coolPauseSec}s` : ""})`
+      : "";
     const safeTxt = !sim.autoSafe
-      ? "ATTENZIONE: Sicurezza automatica disattivata (controlla tu pinza, corona e creste!)."
+      ? `ATTENZIONE: Sicurezza disattivata. ${thBadge}`
       : sim.autoFixes && sim.autoFixes.length
-      ? `Auto-corretto: ${sim.autoFixes.join(" • ")}`
-      : "✓ Tutto fattibile e sicuro sulla Cyflex F900 (Y≥125, corona OK, creste ≥5 mm).";
-    const safeWarn = !sim.autoSafe || (sim.autoFixes && (sim.crestFixedRows > 0 || sim.clippedDepthRows > 0 || sim.missingD35Bores > 0 || sim.flatThroughBores > 0));
+      ? `${thBadge} • Auto: ${sim.autoFixes.join(" • ")}`
+      : `✓ Tutto sicuro sulla Cyflex F900. ${thBadge}`;
+    const safeWarn = !sim.autoSafe || (th && (th.level === "hot" || th.level === "warm")) || (sim.autoFixes && (sim.crestFixedRows > 0 || sim.clippedDepthRows > 0 || sim.missingD35Bores > 0 || sim.flatThroughBores > 0));
     ["autoSafeStatus", "curveSafeStatus"].forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -634,7 +639,7 @@
   const inputIds = [
     "dx", "dy", "dz", "zMin", "zMax", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
-    "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "clampKeepoutY",
+    "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "sawMaterial", "clampKeepoutY",
     "gcodeMode", "exportMirrorMode", "autoSafe", "showClamp", "bidirectional", "enableSaw",
     "boreMode", "boreDia", "boreDepth", "borePitch", "boreModWave", "boreStagger", "boreThrough",
     "portraitStrategy", "portraitPitch", "portraitFrame", "portraitOffsetX", "portraitOffsetY",
@@ -880,6 +885,9 @@
       `Passate lama: ${lastSim.totalPassesCount} (${lastSim.totalCutLengthM.toFixed(2)} m)`,
       `Fori 5 facce: ${lastSim.bores.length}`,
       `Collisioni pinza long.pgm (dopo specchio): ${lastSim.sawClampCollisionAfterMirror || 0}`,
+      `Carico termico stimato (NON sensorizzato): ${lastSim.thermal ? `${lastSim.thermal.score}/100 (${lastSim.thermal.level}) su ${lastSim.thermal.materialLabel}` : "-"}`,
+      `Avanzamento / Passata Z effettivi: ${lastSim.thermal ? `${lastSim.thermal.effectiveFeedRate.toFixed(1)} m/min | Z<=${lastSim.thermal.effectiveMaxStepZ.toFixed(1)} mm` : "-"}`,
+      `Pause raffreddamento consigliate: ${lastSim.thermal && lastSim.thermal.coolBreaks > 0 ? `${lastSim.thermal.coolBreaks} x ${lastSim.thermal.coolPauseSec}s (ogni ~${lastSim.thermal.coolEveryM} m, aspirazione SEMPRE accesa!)` : "nessuna obbligatoria (aspirazione accesa)"}`,
       `Parti .XXL generate: ${parts.length} (ciascuna <= 360 righe per restare < 64 KB .PGM)`,
       "",
       "ISTRUZIONI:",

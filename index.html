@@ -93,6 +93,16 @@
                 <input type="checkbox" id="autoSafe" checked />
                 <span><strong>Sicurezza Automatica Cyflex</strong> (solo cose fattibili!)</span>
               </label>
+              <label class="field mb-6">
+                <span>Materiale (regola calore lama &amp; passate)</span>
+                <select id="sawMaterial">
+                  <option value="betulla" selected>Multistrato Betulla (Z≤4.0, ~3.0 m/min)</option>
+                  <option value="mdf">MDF / Valchromat (Z≤3.5, abrasivo caldo)</option>
+                  <option value="rovere">Rovere / Noce duro (Z≤3.0, ~2.5 m/min)</option>
+                  <option value="abete">Abete / Pino tenero (Z≤5.0, ~3.5 m/min)</option>
+                  <option value="nobilitato">Nobilitato / Truciolare (Z≤3.5, melammina)</option>
+                </select>
+              </label>
               <div class="export-status mb-6" id="autoSafeStatus" style="font-size:11px;line-height:1.35;">Sicurezza automatica attiva.</div>
               <div class="grid-3">
                 <label class="field">
@@ -448,7 +458,7 @@
               <div class="grid-2 mt-6">
                 <label class="field">
                   <span>Avanzamento (m/min)</span>
-                  <input type="number" id="feedRate" value="1.5" min="0.5" max="8" step="0.5" />
+                  <input type="number" id="feedRate" value="3.0" min="0.5" max="8" step="0.5" />
                 </label>
                 <label class="field">
                   <span>Zona Pinza Y (mm)</span>
