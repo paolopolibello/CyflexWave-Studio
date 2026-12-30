@@ -189,14 +189,14 @@ window.CyflexPatterns = (function () {
       dx: 800,
       dy: 480,
       dz: 20,
-      zMin: 0.5,
-      zMax: 10.5,
+      zMin: 1.5,
+      zMax: 9.5,
       surfaceCutMm: 0,
       gougePct: 0,
       gougeMode: "flute",
-      wavesY: 2.5,
+      wavesY: 2.0,
       waveAngle: 0,
-      waveSkew: 0.2,
+      waveSkew: 0.0,
       stepY: 2.0,
       wavesX: 0.0,
       phaseShift: 0,
@@ -287,16 +287,16 @@ window.CyflexPatterns = (function () {
     }
 
     if (cfg.customMode === "banded_wave") {
-      // Effetto "Doppio Pannello sovrapposto":
-      // righe fitte tipo pannello curvabile (costole piane intatte Z=0 a passo fisso ~12mm)
-      // alternate a scavi stretti la cui profondita' segue un'onda fluida su tutto il pannello.
+      // Effetto "Barre dritte regolari + Onda":
+      // ogni 24 mm: barra piana intatta in cima (~12 mm, Z=0, saltata dalla lama)
+      // + cava quadrata a fondo PIATTO (~12 mm) la cui profondita' segue l'onda tra una cava e l'altra.
       const mBot = Math.max(0, Number(cfg.marginBottom) || 0);
       const mTop = Math.max(0, Number(cfg.marginTop) || 0);
-      const ribPitch = 12.0;   // passo fisso ravvicinato (costola + cava)
-      const grooveMask = 3.6;  // fascia centro-passata -> con lama Ø3.2mm fa cave ~5.2mm e costole piane ~6.8mm!
+      const ribPitch = 24.0;   // passo regolare (barra + cava)
+      const grooveMask = 8.4;  // con lama 3.2mm -> cava piatta ~11.6mm e barra piana ~12.4mm!
 
       return (x, y, dx, dy) => {
-        let vNorm;
+        const workH = Math.max(10, dy - mBot - mTop);
         let uNorm = x / Math.max(1, dx);
         let coordY = y - mBot;
         if (Math.abs(waveAngle) > 0.1) {
@@ -305,20 +305,19 @@ window.CyflexPatterns = (function () {
           const rx = cx * cosA + cy * sinA;
           const ry = -cx * sinA + cy * cosA;
           uNorm = rx / Math.max(1, dx) + 0.5;
-          vNorm = ry / Math.max(1, dy) + 0.5;
           coordY = ry + dy * 0.5;
-        } else {
-          const workH = Math.max(10, dy - mBot - mTop);
-          vNorm = coordY / workH;
         }
 
-        // Posizione dentro il ciclo stretto ripetuto (12 mm): fuori dalla cava restituisce 0 (costola piana intatta!)
-        const local = ((coordY % ribPitch) + ribPitch) % ribPitch;
+        const slotIdx = Math.floor(coordY / ribPitch);
+        const local = coordY - slotIdx * ribPitch;
+        // Zona barra piana intatta: Z = 0 (la lama NON passa qui!)
         if (local < (ribPitch - grooveMask) * 0.5 || local > (ribPitch + grooveMask) * 0.5) {
           return 0;
         }
 
-        // Profondita' dell'onda fluida letta attraverso le righe
+        // Valuta l'onda al CENTRO della cava -> fondo perfettamente PIATTO e squadrato dentro ogni cava!
+        const slotCenterY = (slotIdx + 0.5) * ribPitch;
+        const vNorm = Math.abs(waveAngle) > 0.1 ? slotCenterY / Math.max(1, dy) : slotCenterY / workH;
         const baseArgY = vNorm * wavesY * Math.PI * 2 + uNorm * (phaseShift / 180) * Math.PI * wavesY;
         const warpedY = baseArgY + skew * Math.sin(baseArgY);
         const wy = 0.5 - 0.5 * Math.cos(warpedY);
