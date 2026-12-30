@@ -1070,14 +1070,14 @@
     if (lastSim) drawSection(lastSim);
   });
 
-  // Ripristina orientamento export anti-specchio salvato
+  // Ripristina orientamento export anti-specchio salvato (default verificato su F900: mirror_x!)
   try {
-    const savedMirror = localStorage.getItem("cyflexwave_mirror_v1");
-    if (savedMirror && $("exportMirrorMode")) $("exportMirrorMode").value = savedMirror;
+    const savedMirror = localStorage.getItem("cyflexwave_mirror_v2") || "mirror_x";
+    if ($("exportMirrorMode")) $("exportMirrorMode").value = savedMirror;
   } catch {}
   if ($("exportMirrorMode")) {
     $("exportMirrorMode").addEventListener("change", () => {
-      try { localStorage.setItem("cyflexwave_mirror_v1", $("exportMirrorMode").value); } catch {}
+      try { localStorage.setItem("cyflexwave_mirror_v2", $("exportMirrorMode").value); } catch {}
     });
   }
 
