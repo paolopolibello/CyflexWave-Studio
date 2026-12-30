@@ -9,18 +9,26 @@ window.CyflexSim = (function () {
     minYAxis: 0,
     clampDimX: 153,
     clampGripY: 64,
-    clampSafetyY: 120,
+    clampSafetyY: 125,
     optMinDX: 575,
     optMaxDX: 1000,
     maxDischargeDX: 1250,
     maxPanelDX: 2500,
     optMinDY: 200,
     slatWidthY: 80,
-    drillsF1: [4.5, 6, 8, 10, 14, 35],
+    drillsF1: [4.5, 6, 8, 10, 14],
     drillsHorizontal: [8],
+    sawTool: 182,
     sawDia: 120,
     sawThick: 3.2,
     sawMaxCorona: 12,
+  };
+
+  const MIRROR_LABELS = {
+    norm: "Normale (X=X, Y=Y)",
+    mirror_x: "Specchia X in export (SX <-> DX)",
+    mirror_y: "Specchia Y in export (Alto <-> Basso)",
+    mirror_xy: "Specchia X + Y (180 deg / FIELDS.CFG -B)",
   };
 
   function clamp(v, lo, hi) {
@@ -60,7 +68,10 @@ window.CyflexSim = (function () {
     const cellDx = dx / (nx - 1);
     const cellDy = dy / (ny - 1);
 
-    const gcodeMode = cfg.gcodeMode || "CHANNELX";
+    const gcodeMode = cfg.gcodeMode || "LONG";
+    const exportMirrorMode = cfg.exportMirrorMode || "norm";
+    const flipX = exportMirrorMode === "mirror_x" || exportMirrorMode === "mirror_xy";
+    const flipY = exportMirrorMode === "mirror_y" || exportMirrorMode === "mirror_xy";
     const bidirectional = Boolean(cfg.bidirectional);
     const enableSaw = cfg.enableSaw !== false;
 
@@ -77,7 +88,7 @@ window.CyflexSim = (function () {
     function computeRowEnvelope(passPts) {
       const rowEnv = new Float32Array(nx);
       const maxReach = Math.sqrt(Math.max(0, 2 * R * maxCorona - maxCorona * maxCorona)) + cellDx;
-      if (gcodeMode === "CHANNELX") {
+      if (gcodeMode !== "G1Z") {
         const z = passPts[0].z;
         const ramp = Math.sqrt(Math.max(0, R * R - (R - z) * (R - z)));
         const ixMin = Math.max(0, Math.floor((x0 - ramp) / cellDx));
@@ -140,7 +151,7 @@ window.CyflexSim = (function () {
 
         const rowPts = [];
         let rowPeakZ = 0;
-        if (gcodeMode === "CHANNELX") {
+        if (gcodeMode !== "G1Z") {
           let sum = 0;
           const samples = 24;
           for (let s = 0; s < samples; s++) {
@@ -310,32 +321,59 @@ window.CyflexSim = (function () {
     const workAreaWidth = Math.max(0, x1 - x0);
     const workAreaHeight = Math.max(0, usableYMax - usableYMin);
 
+    const mx = (v) => (flipX ? dx - v : v);
+    const my = (v) => (flipY ? dy - v : v);
+
+    // Verifica anticollisione reale estratta da C:\Scm Group\Xilog Plus\Fxc\Cyflex\long.pgm
+    let sawClampCollisionCount = 0;
+    let sawClampCollisionAfterMirror = 0;
+    if (enableSaw && passes.length > 0) {
+      for (const p of passes) {
+        const zPk = p.zLevel;
+        if (p.y < 100 || (p.y < 105 && zPk > 3) || (p.y < 125 && zPk > 10)) sawClampCollisionCount++;
+        const expY = my(p.y);
+        if (expY < 100 || (expY < 105 && zPk > 3) || (expY < 125 && zPk > 10)) sawClampCollisionAfterMirror++;
+      }
+    }
+
     const xxlLines = [
       `H DX=${dx.toFixed(2)} DY=${dy.toFixed(2)} DZ=${dz.toFixed(2)} -B C=0 V70 T=1073741824 R=1 *MM /"def.tlg"`,
-      `; Generato da CyflexWave Studio - SCM Cyflex F900`,
-      `; Lama T=101: ${totalPassesCount} passate (${(totalCutLengthMm / 1000).toFixed(2)} m) | Fori F1..F5: ${validBores.length}`,
+      `; Generato da CyflexWave Studio - SCM Cyflex F900 (reale macro LONG / T=182)`,
+      `; Modalita': ${gcodeMode} | Export: ${exportMirrorMode} | Passate: ${totalPassesCount} (${(totalCutLengthMm / 1000).toFixed(2)} m) | Fori F1..F5: ${validBores.length}`,
     ];
 
     if (enableSaw && passes.length > 0) {
-      if (gcodeMode === "CHANNELX") {
+      if (gcodeMode !== "G1Z") {
         for (const p of passes) {
-          const startX = p.reverse ? p.x1 : p.x0;
-          const endX = p.reverse ? p.x0 : p.x1;
-          xxlLines.push(
-            `CHANNELX X=${startX.toFixed(2)} Y=${p.y.toFixed(2)} Z=${p.zLevel.toFixed(2)} T=101 s=${endX.toFixed(2)} V=${feedRateMMin.toFixed(1)}`
-          );
+          const expY = my(p.y);
+          const xa = mx(p.x0);
+          const xb = mx(p.x1);
+          const loX = Math.min(xa, xb);
+          const hiX = Math.max(xa, xb);
+          const isFullPass = p.x0 <= 10 && p.x1 >= dx - 10;
+          // In long.pgm: G=1 vai ENDX->STARTX, G=2 vai STARTX->ENDX
+          const dir = p.reverse ? (flipX ? 2 : 1) : (flipX ? 1 : 2);
+          if (isFullPass && dir === 1) {
+            xxlLines.push(`LONG Y=${expY.toFixed(2)} Z=${p.zLevel.toFixed(2)}`);
+          } else if (isFullPass) {
+            xxlLines.push(`LONG X=-10.00 Y=${expY.toFixed(2)} Z=${p.zLevel.toFixed(2)} x=${(dx + 10).toFixed(2)} a=1 G=${dir}`);
+          } else {
+            xxlLines.push(`LONG X=${loX.toFixed(2)} Y=${expY.toFixed(2)} Z=${p.zLevel.toFixed(2)} x=${hiX.toFixed(2)} a=1 G=${dir}`);
+          }
         }
       } else {
         for (let idx = 0; idx < passes.length; idx++) {
           const p = passes[idx];
+          const expY = my(p.y);
           const pts = p.points;
           const first = pts[0];
+          xxlLines.push(`F1`);
           xxlLines.push(
-            `G0 X=${first.x.toFixed(2)} Y=${p.y.toFixed(2)} Z=${first.z.toFixed(2)} T=101 V=${feedRateMMin.toFixed(1)}`
+            `G0 X=${mx(first.x).toFixed(2)} Y=${expY.toFixed(2)} Z=${first.z.toFixed(2)} T=182`
           );
           for (let k = 1; k < pts.length; k++) {
             xxlLines.push(
-              `G1 X=${pts[k].x.toFixed(2)} Y=${p.y.toFixed(2)} Z=${pts[k].z.toFixed(2)}`
+              `G1 X=${mx(pts[k].x).toFixed(2)} Y=${expY.toFixed(2)} Z=${pts[k].z.toFixed(2)}`
             );
           }
         }
@@ -343,25 +381,29 @@ window.CyflexSim = (function () {
     }
 
     for (const b of validBores) {
-      const tip = b.tip || "P";
+      // Sintassi reale verificata su SCM Cyflex F900 (def.tlg: solo D=10 e' lancia "L")
+      const tip = b.f === 1 && Number(b.d) === 10 ? "L" : "P";
+      const dStr = Number.isInteger(Number(b.d)) ? String(Number(b.d)) : Number(b.d).toFixed(1);
       if (b.f === 1) {
         xxlLines.push(
-          `XB X=${b.x.toFixed(2)} Y=${b.y.toFixed(2)} Z=${b.z.toFixed(2)} D=${b.d} N="${tip}" F=1`
+          `XBO X=${mx(b.x).toFixed(2)} Y=${my(b.y).toFixed(2)} Z=${b.z.toFixed(2)} D=${dStr} R=1# x=0 y=0 N="${tip}" F=1 K=0 P=0`
         );
       } else if (b.f === 2 || b.f === 3) {
+        const expF = flipX ? (b.f === 2 ? 3 : 2) : b.f;
         xxlLines.push(
-          `XB X=${b.zThickness.toFixed(2)} Y=${b.y.toFixed(2)} Z=${b.depth.toFixed(2)} D=${b.d} N="${tip}" F=${b.f}`
+          `XBO X=${b.zThickness.toFixed(2)} Y=${my(b.y).toFixed(2)} Z=${b.depth.toFixed(2)} D=8 R=1# x=0 y=0 N="P" F=${expF} K=0 P=0`
         );
       } else {
+        const expF = flipY ? (b.f === 4 ? 5 : 4) : b.f;
         xxlLines.push(
-          `XB X=${b.x.toFixed(2)} Y=${b.zThickness.toFixed(2)} Z=${b.depth.toFixed(2)} D=${b.d} N="${tip}" F=${b.f}`
+          `XBO X=${mx(b.x).toFixed(2)} Y=${b.zThickness.toFixed(2)} Z=${b.depth.toFixed(2)} D=8 R=1# x=0 y=0 N="P" F=${expF} K=0 P=0`
         );
       }
     }
 
     const xxlText = xxlLines.join("\r\n") + "\r\n";
     const bodyLinesCount = Math.max(0, xxlLines.length - 3);
-    const pgmParts = Math.max(1, Math.ceil(bodyLinesCount / 550));
+    const pgmParts = Math.max(1, Math.ceil(bodyLinesCount / 360));
 
     return {
       dx,
@@ -394,7 +436,11 @@ window.CyflexSim = (function () {
       minBridgeMm: Number.isFinite(minBridgeMm) ? minBridgeMm : null,
       fragileBridge,
       pgmParts,
-      clampViolation,
+      clampViolation: clampViolation || sawClampCollisionCount > 0 || sawClampCollisionAfterMirror > 0,
+      sawClampCollisionCount,
+      sawClampCollisionAfterMirror,
+      exportMirrorMode,
+      gcodeMode,
       flangeViolation,
       axisYViolation,
       longPanelNote,
@@ -494,5 +540,5 @@ window.CyflexSim = (function () {
     };
   }
 
-  return { MACHINE_SPEC, simulatePanel, sampleSimulationAt, clamp };
+  return { MACHINE_SPEC, MIRROR_LABELS, simulatePanel, sampleSimulationAt, clamp };
 })();

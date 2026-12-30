@@ -18,9 +18,9 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 15,
-      gcodeMode: "CHANNELX",
+      gcodeMode: "LONG",
     },
     dune: {
       name: "Dune Asimmetriche",
@@ -37,9 +37,9 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 15,
-      gcodeMode: "CHANNELX",
+      gcodeMode: "LONG",
     },
     dogato: {
       name: "Dogato Ritmico",
@@ -56,9 +56,9 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 15,
-      gcodeMode: "CHANNELX",
+      gcodeMode: "LONG",
     },
     kerf: {
       name: "Pannello Curvabile",
@@ -75,9 +75,9 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 20,
-      gcodeMode: "CHANNELX",
+      gcodeMode: "LONG",
     },
     led: {
       name: "Sede LED Doppia",
@@ -94,9 +94,9 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 20,
-      gcodeMode: "CHANNELX",
+      gcodeMode: "LONG",
       customMode: "led",
     },
     wave3d: {
@@ -114,7 +114,7 @@ window.CyflexPatterns = (function () {
       phaseShift: 0,
       marginLeft: 0,
       marginRight: 0,
-      marginBottom: 70,
+      marginBottom: 125,
       marginTop: 15,
       gcodeMode: "G1Z",
     },
@@ -317,10 +317,11 @@ window.CyflexPatterns = (function () {
 
           if (strategy === "passante_pl") {
             const d = norm < 0.52 ? 4.5 : 10;
-            bores.push({ x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), z: throughZ, d, f: 1, tip: "L" });
+            const tip = d === 10 ? "L" : "P";
+            bores.push({ x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), z: throughZ, d, f: 1, tip });
           } else if (strategy === "passante_multi") {
             const levels = [
-              { d: 4.5, tip: "L" },
+              { d: 4.5, tip: "P" },
               { d: 6, tip: "P" },
               { d: 8, tip: "P" },
               { d: 10, tip: "L" },
@@ -338,7 +339,7 @@ window.CyflexPatterns = (function () {
       }
     } else if (boreMode === "halftone") {
       const realDias = [
-        { d: 4.5, tip: "L" },
+        { d: 4.5, tip: "P" },
         { d: 6, tip: "P" },
         { d: 8, tip: "P" },
         { d: 10, tip: "L" },
@@ -350,7 +351,7 @@ window.CyflexPatterns = (function () {
         const rowShift = Math.round((y - ySafeMin) / step) % 2 === 1 && cfg.boreStagger ? step * 0.5 : 0;
         for (let x = 40 + rowShift; x <= dx - 40; x += step) {
           let d = drillDia;
-          let tip = d === 4.5 || d === 10 ? "L" : "P";
+          let tip = d === 10 ? "L" : "P";
           let z = isThrough ? Number((dz + 2).toFixed(1)) : Math.min(dz - 1, drillDepth);
           if (modByWave && depthFn) {
             const wZ = depthFn(x, y, dx, dy);
@@ -375,9 +376,10 @@ window.CyflexPatterns = (function () {
       if (dy > 900) positions.splice(1, 0, dy * 0.5);
       for (const py of positions) {
         if (py < clampY + 25 || py > dy - 40) continue;
+        // Nota: D=35 non e' assegnata ai mandrini in def.tlg (backup 2014), solo in Tools.cfg
         bores.push({ x: cupY, y: py, z: Math.min(dz - 2, 12.5), d: 35, f: 1, tip: "P" });
-        bores.push({ x: cupY + 9.5, y: py - 22.5, z: 10, d: 4.5, f: 1, tip: "L" });
-        bores.push({ x: cupY + 9.5, y: py + 22.5, z: 10, d: 4.5, f: 1, tip: "L" });
+        bores.push({ x: cupY + 9.5, y: py - 22.5, z: 10, d: 4.5, f: 1, tip: "P" });
+        bores.push({ x: cupY + 9.5, y: py + 22.5, z: 10, d: 4.5, f: 1, tip: "P" });
       }
     } else if (boreMode === "barrot") {
       const cx = dx * 0.5;
@@ -386,7 +388,7 @@ window.CyflexPatterns = (function () {
       const count = Math.max(6, Math.round((2 * Math.PI * rRing) / Math.max(24, step)));
       const isThrough = Boolean(cfg.boreThrough);
       const z = isThrough ? Number((dz + 2).toFixed(1)) : Math.min(dz - 1, drillDepth);
-      const tip = drillDia === 4.5 || drillDia === 10 ? "L" : "P";
+      const tip = drillDia === 10 ? "L" : "P";
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
         bores.push({

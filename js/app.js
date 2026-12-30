@@ -110,15 +110,16 @@
       phaseShift: Number($("phaseShift").value),
       marginLeft: readMm("marginLeft", 0),
       marginRight: readMm("marginRight", 0),
-      marginBottom: readMm("marginBottom", 70),
+      marginBottom: readMm("marginBottom", 125),
       marginTop: readMm("marginTop", 15),
       bladeDia: readMm("bladeDia", 120),
       bladeThick: readMm("bladeThick", 3.2),
       maxCorona: readMm("maxCorona", 12),
       maxStepZ: readMm("maxStepZ", 4.0),
       feedRate: Number($("feedRate").value) || 1.5,
-      clampKeepoutY: readMm("clampKeepoutY", 65),
+      clampKeepoutY: readMm("clampKeepoutY", 125),
       gcodeMode: $("gcodeMode").value,
+      exportMirrorMode: $("exportMirrorMode") ? $("exportMirrorMode").value : "norm",
       bidirectional: $("bidirectional").checked,
       enableSaw: $("enableSaw").checked,
       boreMode: $("boreMode").value,
@@ -410,6 +411,9 @@
     } else if (sim.fragileBridge) {
       pill.classList.add("status-warn");
       $("mSafety").textContent = `Ponte ${fmtLen(sim.minBridgeMm, 1)} (<${fmtLen(5, 1)})`;
+    } else if (sim.sawClampCollisionAfterMirror > 0) {
+      pill.classList.add("status-err");
+      $("mSafety").textContent = `Pinza LONG (${sim.sawClampCollisionAfterMirror}!)`;
     } else if (sim.clampViolation) {
       pill.classList.add("status-warn");
       $("mSafety").textContent = "Rischio Pinza";
@@ -594,10 +598,10 @@
   function syncAutoMode() {
     const wx = Number($("wavesX").value) || 0;
     const ang = Number($("waveAngle").value) || 0;
-    if ((wx > 0 || Math.abs(ang) > 0.1) && $("gcodeMode").value === "CHANNELX") {
+    if ((wx > 0 || Math.abs(ang) > 0.1) && $("gcodeMode").value === "LONG") {
       $("gcodeMode").value = "G1Z";
     } else if (wx === 0 && Math.abs(ang) < 0.1 && $("gcodeMode").value === "G1Z" && activeTab === "waves") {
-      $("gcodeMode").value = "CHANNELX";
+      $("gcodeMode").value = "LONG";
     }
   }
   $("wavesX").addEventListener("input", syncAutoMode);
@@ -607,7 +611,7 @@
     "dx", "dy", "dz", "zMin", "zMax", "wavesY", "waveAngle", "waveSkew", "stepY",
     "wavesX", "phaseShift", "marginLeft", "marginRight", "marginBottom", "marginTop",
     "bladeDia", "bladeThick", "maxCorona", "maxStepZ", "feedRate", "clampKeepoutY",
-    "gcodeMode", "showClamp", "bidirectional", "enableSaw",
+    "gcodeMode", "exportMirrorMode", "showClamp", "bidirectional", "enableSaw",
     "boreMode", "boreDia", "boreDepth", "borePitch", "boreModWave", "boreStagger", "boreThrough",
     "portraitStrategy", "portraitPitch", "portraitFrame", "portraitOffsetX", "portraitOffsetY",
     "portraitScale", "portraitContrast", "portraitThreshold", "portraitStagger", "imgMirrorX",
@@ -834,26 +838,59 @@
     if (!lastSim) return;
     openModal(
       "Anteprima Codice Xilog (.XXL - sempre in mm per Cyflex)",
-      `Modalità: <strong>${$("gcodeMode").value}</strong> • Utensile: <strong>T=101 + Fori 5F</strong> • Passate: <strong>${lastSim.totalPassesCount}</strong>`,
+      `Modalità: <strong>${$("gcodeMode").value}</strong> • Utensile: <strong>LONG / T=182 + Fori 5F</strong> • Specchio: <strong>${CyflexSim.MIRROR_LABELS[lastSim.exportMirrorMode] || lastSim.exportMirrorMode}</strong> • Passate: <strong>${lastSim.totalPassesCount}</strong>`,
       lastSim.flangeViolation || lastSim.clampViolation,
       lastSim.xxlText
     );
   });
 
+  function downloadWaveOfflineZip(fname) {
+    const parts = window.WaveZipExport.splitXxl(lastSim.xxlText, fname, 360);
+    const report = [
+      "REPORT CYFLEXWAVE STUDIO - SCM CYFLEX F900",
+      "==========================================",
+      `Lavoro: ${fname}`,
+      `Pannello: ${lastSim.dx} x ${lastSim.dy} x ${lastSim.dz} mm`,
+      `Modalita' lama: ${lastSim.gcodeMode} (macro reale LONG / T=182)`,
+      `Orientamento export: ${lastSim.exportMirrorMode}`,
+      `Passate lama: ${lastSim.totalPassesCount} (${lastSim.totalCutLengthM.toFixed(2)} m)`,
+      `Fori 5 facce: ${lastSim.bores.length}`,
+      `Collisioni pinza long.pgm (dopo specchio): ${lastSim.sawClampCollisionAfterMirror || 0}`,
+      `Parti .XXL generate: ${parts.length} (ciascuna <= 360 righe per restare < 64 KB .PGM)`,
+      "",
+      "ISTRUZIONI:",
+      "1) Estrai lo ZIP su Windows con Xilog Plus.",
+      "2) Doppio clic su COMPILA_TUTTI_IN_PGM.bat per creare i file .PGM.",
+      "3) Con G1Z (Z variabile lungo X), testa SEMPRE prima a vuoto / senza legno!",
+      "",
+    ].join("\r\n");
+    const entries = parts.map((p) => ({ name: p.filename, content: p.text }));
+    entries.push({ name: "REPORT.txt", content: report });
+    entries.push({ name: "COMPILA_TUTTI_IN_PGM.bat", content: window.WaveZipExport.buildCompileBat() });
+    const blob = window.WaveZipExport.buildZipBlob(entries);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${fname}.zip`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    return parts;
+  }
+
   $("btnExportPgm").addEventListener("click", async () => {
     if (!lastSim) return;
+    const fname = `cyflex_${activePreset}_${Math.round(lastSim.dx)}x${Math.round(lastSim.dy)}`.replace(/\./g, "_");
     const isRemoteWeb = window.location.protocol !== "file:" &&
       !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
-    if (isRemoteWeb) {
+    if (isRemoteWeb && window.WaveZipExport) {
+      const parts = downloadWaveOfflineZip(fname);
       openModal(
-        "Esportazione Web Online (.XXL pronto per Xilog Plus)",
-        `Sei nella demo web online: puoi scaricare subito il codice <strong>.XXL</strong> per Xilog Plus (e aprirlo/convertirlo in <code>.PGM</code> con WinXiso).<br>Se avvii in locale tramite <code>AVVIA_CYFLEX_WAVE.bat</code> sul PC con Xilog Plus, la compilazione in <code>.PGM</code> avviene con un clic.`,
-        false,
+        `Pacchetto ZIP scaricato (${parts.length} file .XXL pronti)`,
+        `Scaricato <code>${fname}.zip</code> con <strong>${parts.length}</strong> file <code>.XXL</code> (&lt;58 KB dopo compilazione), <code>REPORT.txt</code> e <code>COMPILA_TUTTI_IN_PGM.bat</code> (compatibile Windows XP/7/10/11).<br>Modalità: <strong>${lastSim.gcodeMode} (T=182)</strong> • Orientamento: <strong>${CyflexSim.MIRROR_LABELS[lastSim.exportMirrorMode] || lastSim.exportMirrorMode}</strong>.`,
+        lastSim.flangeViolation || lastSim.clampViolation,
         lastSim.xxlText
       );
       return;
     }
-    const fname = `cyflex_${activePreset}_${Math.round(lastSim.dx)}x${Math.round(lastSim.dy)}`;
     try {
       const resp = await fetch("/api/export", {
         method: "POST",
@@ -881,12 +918,22 @@
         );
       }
     } catch (_err) {
-      openModal(
-        "Server locale non attivo — Scarica .XXL",
-        `Avvia con <code>AVVIA_CYFLEX_WAVE.bat</code> per compilare automaticamente in <code>.PGM</code> tramite WinXiso, oppure scarica subito il file <code>.XXL</code> qui sotto.`,
-        true,
-        lastSim.xxlText
-      );
+      if (window.WaveZipExport) {
+        const parts = downloadWaveOfflineZip(fname);
+        openModal(
+          `Server locale offline — ZIP scaricato (${parts.length} .XXL)`,
+          `Scaricato <code>${fname}.zip</code> pronto per <code>COMPILA_TUTTI_IN_PGM.bat</code>. Per compilare direttamente dal browser avvia <code>AVVIA_CYFLEX_WAVE.bat</code>.`,
+          true,
+          lastSim.xxlText
+        );
+      } else {
+        openModal(
+          "Server locale non attivo — Scarica .XXL",
+          `Avvia con <code>AVVIA_CYFLEX_WAVE.bat</code> per compilare automaticamente in <code>.PGM</code> tramite WinXiso, oppure scarica subito il file <code>.XXL</code> qui sotto.`,
+          true,
+          lastSim.xxlText
+        );
+      }
     }
   });
 
@@ -910,6 +957,17 @@
     viewer.render();
     if (lastSim) drawSection(lastSim);
   });
+
+  // Ripristina orientamento export anti-specchio salvato
+  try {
+    const savedMirror = localStorage.getItem("cyflexwave_mirror_v1");
+    if (savedMirror && $("exportMirrorMode")) $("exportMirrorMode").value = savedMirror;
+  } catch {}
+  if ($("exportMirrorMode")) {
+    $("exportMirrorMode").addEventListener("change", () => {
+      try { localStorage.setItem("cyflexwave_mirror_v1", $("exportMirrorMode").value); } catch {}
+    });
+  }
 
   applyPreset("boiserie");
 })();

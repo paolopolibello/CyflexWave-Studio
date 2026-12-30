@@ -16,7 +16,7 @@
         <div class="brand-badge">F900</div>
         <div>
           <h1>CyflexWave Studio</h1>
-          <p class="subtitle">Simulatore fisico 3D &amp; Generatore Xilog (<code>T=101</code> Disco Ø120 × 3.2 mm)</p>
+          <p class="subtitle">Simulatore fisico 3D &amp; Generatore Xilog (<code>LONG</code> / <code>T=182</code> Ø120 × 3.2 mm)</p>
         </div>
       </div>
 
@@ -48,6 +48,7 @@
           <button class="hud-btn active" id="btnUnitMm">mm</button>
           <button class="hud-btn" id="btnUnitCm">cm</button>
         </div>
+        <a class="btn btn-secondary" href="https://paolopolibello.github.io/CyflexStipple-Studio/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;" title="Apri CyflexStipple Studio — quadri a fori organici">CyflexStipple (Fori)</a>
         <button class="btn btn-secondary" id="btnViewXxl" title="Anteprima codice Xilog (.xxl)">Codice .XXL</button>
         <button class="btn btn-primary" id="btnExportPgm" title="Genera .XXL e compila .PGM con WinXiso">Esporta .PGM +
           .XXL</button>
@@ -82,7 +83,7 @@
             </div>
 
             <div class="card">
-              <div class="card-title">Lama Integrata (T=101) &amp; Pannello (<span class="unit-lbl">mm</span>)</div>
+              <div class="card-title">Lama Integrata (LONG / T=182) &amp; Pannello (<span class="unit-lbl">mm</span>)</div>
               <label class="check-field mb-6">
                 <input type="checkbox" id="enableSaw" checked />
                 <span>Abilita Lavorazione Lama (Onde / Scanalature)</span>
@@ -178,13 +179,23 @@
               <div class="grid-2 mt-6">
                 <label class="field">
                   <span>Margine Inf. Y</span>
-                  <input type="number" id="marginBottom" value="15" min="0" max="250" step="1" />
+                  <input type="number" id="marginBottom" value="125" min="0" max="250" step="1" />
                 </label>
                 <label class="field">
                   <span>Margine Sup. Y</span>
                   <input type="number" id="marginTop" value="15" min="0" max="250" step="1" />
                 </label>
               </div>
+              <label class="field mt-8">
+                <span>Orientamento Export Cyflex (anti-specchio)</span>
+                <select id="exportMirrorMode">
+                  <option value="norm">Normale (X=X, Y=Y)</option>
+                  <option value="mirror_x">Specchia X in export (SX ↔ DX)</option>
+                  <option value="mirror_y">Specchia Y in export (Alto ↔ Basso)</option>
+                  <option value="mirror_xy">Specchia X + Y (180° / FIELDS.CFG -B)</option>
+                </select>
+              </label>
+              <p class="hint mt-6" style="margin-bottom:0;">La vista 3D resta dritta. Se sul legno esce specchiato, scegli l'asse qui (salvato in automatico). Con <code>LONG</code> tieni <strong>Y ≥ 125 mm</strong> per evitare <code>Error pgm 03</code> pinza.</p>
             </div>
           </section>
 
@@ -270,8 +281,8 @@
               <label class="field">
                 <span>Set Punte Suggerito (da def.tlg)</span>
                 <select id="portraitStrategy">
-                  <option value="passante_pl">Passante LED Pulito: Lancia Ø4.5 + Ø10 (N="L")</option>
-                  <option value="passante_multi">Passante 5 Grandezze: Ø4.5, 6, 8, 10, 14</option>
+                  <option value="passante_pl">Passante LED: Ø4.5 (P) + Lancia Ø10 (L)</option>
+                  <option value="passante_multi">Passante 5 Grandezze: Ø4.5P, 6P, 8P, 10L, 14P</option>
                   <option value="conico_d10">Conico Cieco (Zero rotture): Lancia Ø10 Z var.</option>
                 </select>
               </label>
@@ -322,8 +333,8 @@
           <section class="tab-panel" id="tab-bores">
             <div class="card">
               <div class="card-title">Forature Verticali Faccia Sup. (F=1)</div>
-              <p class="hint">Usa solo le punte reali del tuo magazzino <code>def.tlg</code>
-                (<code>Ø4.5, 6, 8, 10, 14, 35 mm</code>).</p>
+              <p class="hint">Usa solo le punte reali di <code>def.tlg</code>
+                (<code>Ø4.5 P, Ø6 P, Ø8 P, Ø10 L, Ø14 P</code>; <code>Ø35</code> solo in catalogo <code>Tools.cfg</code>).</p>
               <label class="field">
                 <span>Pattern Fori Superficie</span>
                 <select id="boreMode">
@@ -331,7 +342,7 @@
                   <option value="portrait">Ritratto Halftone da Foto</option>
                   <option value="halftone">Matrice Onda / Halftone 3D</option>
                   <option value="passo32">Doppia Fila Passo 32mm (Ripiani)</option>
-                  <option value="cerniere">Sedi Cerniere Ø35 + Viti Ø4.5</option>
+                  <option value="cerniere">Sedi Cerniere Ø35 (no def.tlg 2014) + Viti Ø4.5</option>
                   <option value="barrot">Corona Circolare (Anello)</option>
                 </select>
               </label>
@@ -340,12 +351,12 @@
                 <label class="field">
                   <span>Punta (mm)</span>
                   <select id="boreDia">
-                    <option value="4.5">Ø 4.5</option>
-                    <option value="6">Ø 6.0</option>
-                    <option value="8" selected>Ø 8.0</option>
-                    <option value="10">Ø 10.0</option>
-                    <option value="14">Ø 14.0</option>
-                    <option value="35">Ø 35.0</option>
+                    <option value="4.5">Ø 4.5 (P)</option>
+                    <option value="6">Ø 6.0 (P)</option>
+                    <option value="8" selected>Ø 8.0 (P)</option>
+                    <option value="10">Ø 10.0 (L)</option>
+                    <option value="14">Ø 14.0 (P)</option>
+                    <option value="35">Ø 35.0 (solo Tools.cfg)</option>
                   </select>
                 </label>
                 <label class="field">
@@ -404,7 +415,7 @@
           <!-- TAB 5: MACHINE & SAFETY -->
           <section class="tab-panel" id="tab-machine">
             <div class="card">
-              <div class="card-title">Dati Reali Cyflex F900 (T=101)</div>
+              <div class="card-title">Dati Reali Cyflex F900 (T=82 / LONG T=182)</div>
               <p class="hint">Corsa max Y testa: <strong>923 mm</strong> (<code>teste.cfg</code>) • Pinza: <strong>153 ×
                   64 mm</strong> • Pianetti: <strong>80 mm</strong> • Scarico standard: <strong>1250 mm</strong>.</p>
               <div class="grid-2">
@@ -434,7 +445,7 @@
                 </label>
                 <label class="field">
                   <span>Zona Pinza Y (mm)</span>
-                  <input type="number" id="clampKeepoutY" value="65" min="0" max="200" step="5" />
+                  <input type="number" id="clampKeepoutY" value="125" min="0" max="200" step="5" />
                 </label>
               </div>
             </div>
@@ -444,8 +455,8 @@
               <label class="field">
                 <span>Strategia Post-Processor</span>
                 <select id="gcodeMode">
-                  <option value="CHANNELX">CHANNELX (Sicuro 100% — Z fissa per riga)</option>
-                  <option value="G1Z">G0/G1 Continuo 3D (Z variabile lungo X — Testare a vuoto)</option>
+                  <option value="LONG">LONG (Sicuro 100% — reale Cyflex F900, Z fissa per riga)</option>
+                  <option value="G1Z">G0/G1 3D T=182 (Z variabile lungo X — prova prima a vuoto!)</option>
                 </select>
               </label>
               <label class="check-field mt-8">
@@ -573,6 +584,7 @@
     </div>
   </div>
 
+  <script src="js/zip_export.js"></script>
   <script src="js/saw_sim.js"></script>
   <script src="js/patterns.js"></script>
   <script src="js/gl_viewer.js"></script>

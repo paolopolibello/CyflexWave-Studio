@@ -49,19 +49,37 @@ class CyflexHandler(SimpleHTTPRequestHandler):
         header_lines = [ln for ln in lines[:3] if ln.startswith("H ") or ln.startswith(";")]
         body_lines = [ln for ln in lines if ln not in header_lines]
 
-        # Split automatically around 550 instructions (staying safely under Xilog's XILK=64KB binary limit)
-        # Splitting only on CHANNELX or G0 lines so a G0+G1 pass stays together.
-        MAX_LINES_PER_PGM = 550
-        chunks = []
+        # Split automatically around 360 lines (staying safely under Xilog's XILK=64KB binary limit)
+        # Never splitting inside an F1 + G0 + G1 block!
+        MAX_LINES_PER_PGM = 360
+        MAX_PGM_BYTES = 58_000
+        blocks = []
         cur = []
-        for ln in body_lines:
-            is_pass_start = ln.startswith("CHANNELX") or ln.startswith("G0 ")
-            if len(cur) >= MAX_LINES_PER_PGM and is_pass_start:
-                chunks.append(cur)
+        for idx_ln, ln in enumerate(body_lines):
+            prev = body_lines[idx_ln - 1] if idx_ln > 0 else ""
+            is_pass_start = (
+                ln.startswith("LONG ")
+                or ln == "F1"
+                or (ln.startswith("G0 ") and prev != "F1")
+                or ln.startswith("CHANNELX")
+                or ln.startswith("XBO ")
+                or ln.startswith("XB ")
+            )
+            if is_pass_start and cur:
+                blocks.append(cur)
                 cur = []
             cur.append(ln)
         if cur:
-            chunks.append(cur)
+            blocks.append(cur)
+        chunks = []
+        chunk = []
+        for blk in blocks:
+            if chunk and len(chunk) + len(blk) > MAX_LINES_PER_PGM:
+                chunks.append(chunk)
+                chunk = []
+            chunk.extend(blk)
+        if chunk:
+            chunks.append(chunk)
         if not chunks:
             chunks = [body_lines]
 
@@ -73,7 +91,7 @@ class CyflexHandler(SimpleHTTPRequestHandler):
             xxl_path = EXPORT_DIR / f"{stem}{suffix}.xxl"
             pgm_path = EXPORT_DIR / f"{stem}{suffix}.pgm"
             full_text = "\r\n".join(header_lines + chunk) + "\r\n"
-            xxl_path.write_text(full_text, encoding="ascii", errors="replace")
+            xxl_path.write_text(full_text, encoding="ascii", errors="replace", newline="")
             xxl_paths.append(str(xxl_path))
 
             if WINXISO_PATH.exists():
@@ -87,6 +105,10 @@ class CyflexHandler(SimpleHTTPRequestHandler):
                     timeout=15,
                 )
                 if pgm_path.exists() and pgm_path.stat().st_size > 0:
+                    if pgm_path.stat().st_size > 65_536:
+                        errors.append(f"Parte {idx}: .PGM supera 64 KB ({pgm_path.stat().st_size} B)")
+                    elif pgm_path.stat().st_size > MAX_PGM_BYTES:
+                        errors.append(f"Parte {idx}: .PGM vicino a 64 KB ({pgm_path.stat().st_size} B)")
                     pgm_paths.append(str(pgm_path))
                 else:
                     errors.append(f"Parte {idx}: WinXiso exit={proc.returncode} {proc.stderr.strip()}")
