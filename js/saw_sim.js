@@ -165,7 +165,13 @@ window.CyflexSim = (function () {
     if (enableSaw) {
       const rows = [];
       for (let y = yStart; y <= yEnd + 1e-4; y += stepY) {
-        rows.push(Math.min(y, yEnd));
+        const yy = Math.min(y, yEnd);
+        // Evita due passate quasi sullo stesso Y (es. resto 0.05 mm alla fine del pannello!)
+        if (rows.length > 0 && Math.abs(yy - rows[rows.length - 1]) < 0.6) {
+          rows[rows.length - 1] = yy;
+          continue;
+        }
+        rows.push(yy);
       }
       if (rows.length === 0) rows.push(dy * 0.5);
 
@@ -336,19 +342,47 @@ window.CyflexSim = (function () {
       }
     }
 
-    // Validate vertical & horizontal bores (rendered razor-sharp via 1024px hole mask in WebGL2)
+    // Validate vertical & horizontal bores (dedup, real UL caps, Ø35 warning & mirror clamp check!)
+    const REAL_F1_UL = { 4.5: 30, 6: 30, 8: 30, 10: 40, 14: 35 };
     const validBores = [];
     const f1Bores = [];
-    for (const b of boresList) {
-      if (b.x < 0 || b.x > dx || b.y < 0 || b.y > dy) continue;
-      validBores.push(b);
+    let dupBoresSkipped = 0;
+    let missingD35Bores = 0;
+    let flatThroughBores = 0;
+    let boreClampAfterMirror = 0;
+    const mirrorFlipY = exportMirrorMode === "mirror_y" || exportMirrorMode === "mirror_xy";
+    for (const rawB of boresList) {
+      if (rawB.x < 0 || rawB.x > dx || rawB.y < 0 || rawB.y > dy) continue;
+      const b = { ...rawB };
       if (b.f === 1) {
-        f1Bores.push(b);
-        if (clampKeepoutY > 0 && b.y - b.d * 0.5 < clampKeepoutY) {
-          clampViolation = true;
+        const r = (Number(b.d) || 8) * 0.5;
+        // Deduplica fori sovrapposti
+        let dup = false;
+        if (autoSafe) {
+          for (const prev of f1Bores) {
+            const minDist = r + (Number(prev.d) || 8) * 0.5 + 0.5;
+            if (Math.hypot(prev.x - b.x, prev.y - b.y) < minDist) {
+              dup = true;
+              break;
+            }
+          }
         }
+        if (dup) { dupBoresSkipped++; continue; }
+        const ul = REAL_F1_UL[Number(b.d)] || 30;
+        if (Number(b.d) === 35) missingD35Bores++;
+        if (autoSafe && b.z > ul) b.z = ul;
+        if (Number(b.d) !== 10 && b.z > dz - 0.5) flatThroughBores++;
+        const expBy = mirrorFlipY ? dy - b.y : b.y;
+        if (clampKeepoutY > 0 && expBy - r < clampKeepoutY) boreClampAfterMirror++;
+        if (clampKeepoutY > 0 && b.y - r < clampKeepoutY) clampViolation = true;
+        f1Bores.push(b);
       }
+      validBores.push(b);
     }
+    if (dupBoresSkipped > 0) autoFixes.push(`${dupBoresSkipped} fori sovrapposti/duplicati rimossi`);
+    if (missingD35Bores > 0) autoFixes.push(`ATTENZIONE: ${missingD35Bores} sedi Ø35 NON assegnate in def.tlg 2014`);
+    if (flatThroughBores > 0) autoFixes.push(`ATTENZIONE: ${flatThroughBores} fori passanti con punta piatta (rischio scheggiatura)`);
+    if (boreClampAfterMirror > 0) clampViolation = true;
 
     // Build continuous linear-motion timeline (no teleporting!)
     const timeline = [];
@@ -553,6 +587,11 @@ window.CyflexSim = (function () {
       clampViolation: clampViolation || sawClampCollisionCount > 0 || sawClampCollisionAfterMirror > 0,
       sawClampCollisionCount,
       sawClampCollisionAfterMirror,
+      boreClampAfterMirror,
+      dupBoresSkipped,
+      missingD35Bores,
+      flatThroughBores,
+      isEmptyJob: passes.length === 0 && validBores.length === 0,
       exportMirrorMode,
       gcodeMode,
       autoSafe,

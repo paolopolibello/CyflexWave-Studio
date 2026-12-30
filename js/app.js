@@ -157,7 +157,10 @@
     $("lblWavesY").textContent = `${cfg.wavesY.toFixed(2)} cicli`;
     $("lblWaveAngle").textContent = `${cfg.waveAngle.toFixed(0)}°`;
     $("lblSkew").textContent = cfg.waveSkew.toFixed(2);
-    $("lblStepY").textContent = fmtLen(cfg.stepY);
+    $("lblStepY").textContent =
+      ($("autoSafe") ? $("autoSafe").checked : true) && cfg.stepY < 1.5
+        ? `${fmtLen(cfg.stepY)} → ${fmtLen(1.5)} (auto)`
+        : fmtLen(cfg.stepY);
     $("lblWavesX").textContent = `${cfg.wavesX.toFixed(2)} cicli`;
     $("lblPhaseShift").textContent = `${cfg.phaseShift}°`;
     $("lblPortraitPitch").textContent = fmtLen(cfg.portraitPitch, currentUnit === "cm" ? 1 : 0);
@@ -403,7 +406,10 @@
 
     const pill = $("mSafetyPill");
     pill.classList.remove("status-ok", "status-warn", "status-err");
-    if (sim.axisYViolation) {
+    if (sim.isEmptyJob) {
+      pill.classList.add("status-warn");
+      $("mSafety").textContent = "Vuoto (0 lavoraz.)";
+    } else if (sim.axisYViolation) {
       pill.classList.add("status-err");
       $("mSafety").textContent = `DY > ${fmtLen(923, 1)}!`;
     } else if (sim.flangeViolation) {
@@ -412,9 +418,13 @@
     } else if (sim.fragileBridge) {
       pill.classList.add("status-warn");
       $("mSafety").textContent = `Ponte ${fmtLen(sim.minBridgeMm, 1)} (<${fmtLen(5, 1)})`;
-    } else if (sim.sawClampCollisionAfterMirror > 0) {
+    } else if (sim.sawClampCollisionAfterMirror > 0 || sim.boreClampAfterMirror > 0) {
       pill.classList.add("status-err");
-      $("mSafety").textContent = `Pinza LONG (${sim.sawClampCollisionAfterMirror}!)`;
+      const nBad = (sim.sawClampCollisionAfterMirror || 0) + (sim.boreClampAfterMirror || 0);
+      $("mSafety").textContent = `Pinza specch. (${nBad}!)`;
+    } else if (sim.missingD35Bores > 0) {
+      pill.classList.add("status-warn");
+      $("mSafety").textContent = `Ø35 no def.tlg (${sim.missingD35Bores})`;
     } else if (sim.clampViolation) {
       pill.classList.add("status-warn");
       $("mSafety").textContent = "Rischio Pinza";
@@ -439,7 +449,7 @@
       : sim.autoFixes && sim.autoFixes.length
       ? `Auto-corretto: ${sim.autoFixes.join(" • ")}`
       : "✓ Tutto fattibile e sicuro sulla Cyflex F900 (Y≥125, corona OK, creste ≥5 mm).";
-    const safeWarn = !sim.autoSafe || (sim.autoFixes && (sim.crestFixedRows > 0 || sim.clippedDepthRows > 0));
+    const safeWarn = !sim.autoSafe || (sim.autoFixes && (sim.crestFixedRows > 0 || sim.clippedDepthRows > 0 || sim.missingD35Bores > 0 || sim.flatThroughBores > 0));
     ["autoSafeStatus", "curveSafeStatus"].forEach((id) => {
       const el = $(id);
       if (!el) return;
